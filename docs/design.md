@@ -121,17 +121,34 @@ A rule can block an action only if it meets all of these:
 
 Rules can also be retired. When one no longer earns its cost, it is removed and the reason is recorded.
 
-First candidates: unbounded waits, unapproved outward or destructive actions, and closing without evidence.
+The first rule blocks unbounded waits; [rules.md](rules.md) has its measured error rate. Closing without
+evidence needs no rule, because `tdn` decides that itself. The next candidate is unapproved outward or
+destructive actions.
 
-## Personal configuration
+## Configuration
 
-Precedence, lowest to highest: defaults, user configuration, project configuration. A user can:
+Two optional JSON files, both with the same keys. Precedence, lowest to highest: defaults, user, project,
+command line.
 
-- set values, including the text of any message, in any language;
-- add rules and packs from another directory or repository;
-- turn off a default rule, which the receipt records.
+- User: `~/.config/tildone/config.json`, or under `$XDG_CONFIG_HOME`.
+- Project: `.tildone/config.json`, written by `tdn init`.
 
-An invalid configuration is an error that names the key. It is never silently ignored.
+| Key | Meaning |
+|---|---|
+| `checks` | commands every task in the project must pass, in addition to its own; project file only |
+| `attempts`, `agent_timeout`, `check_timeout` | the limits of a run |
+| `rules` | by rule name: `false` turns a rule off, `{"message": ...}` replaces its text, `{"command": ...}` adds a rule |
+
+An added rule is any program that speaks Claude Code's hook protocol, so rules can live in another repository
+and in any language. Only the user file may add one: cloning a repository must not install a hook. The receipt
+names the rules that were on and the default rules that were off.
+
+An invalid configuration is an error that names the file and the key. It is never silently ignored.
+
+## Setup
+
+`tdn run` works without setup. `tdn init` checks that the repository and Claude Code are ready, asks for the
+project's own checks and writes the project file. With `--private` it also keeps `.tildone/` out of Git.
 
 ## Evaluation
 

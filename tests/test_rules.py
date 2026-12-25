@@ -123,9 +123,9 @@ class UnboundedWaitTest(unittest.TestCase):
 class HookTest(unittest.TestCase):
     """The hook as Claude Code starts it: one process, JSON on stdin."""
 
-    def hook(self, stdin, cwd=None, env=None):
+    def hook(self, stdin, cwd=None, env=None, rules='{"unbounded-wait": null}'):
         return subprocess.run(
-            [sys.executable, "-I", str(HOOK)], input=stdin, cwd=cwd, env=env,
+            [sys.executable, "-I", str(HOOK), rules], input=stdin, cwd=cwd, env=env,
             capture_output=True, text=True, timeout=20,
         )
 
@@ -144,6 +144,10 @@ class HookTest(unittest.TestCase):
 
     def test_an_allowed_command_gets_no_answer(self):
         result = self.hook(self.payload("make test"))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_a_rule_that_is_not_named_does_not_run(self):
+        result = self.hook(self.payload(LOOP), rules="{}")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_a_monitor_has_its_own_time_limit(self):

@@ -1,8 +1,8 @@
 """Decide from the repository itself whether the work is done."""
 import textwrap
 
-from tildone import card, git, process
-from tildone.errors import NotDone
+from tildone import card, config, git, process
+from tildone.errors import CannotStart, NotDone
 
 AGENT_TAIL = 40
 TERMINAL_TAIL = 10
@@ -19,11 +19,24 @@ def run_checks(checks, timeout):
     return tuple(results)
 
 
+def run_first(checks, timeout, head):
+    """Run the checks before any work. Return the results and what `git.status` lists after them."""
+    entries = git.status()
+    results = run_checks(checks, timeout)
+    known = git.status()
+    changed = git.tracked(known) - git.tracked(entries)
+    if changed:
+        raise CannotStart(f"the checks change tracked files:\n{git.paths(changed)}")
+    if git.head() != head:
+        raise CannotStart("HEAD moved before the work began, by a check or by someone else")
+    return results, known
+
+
 def tail(output, count):
     return "\n".join(output.splitlines()[-count:])
 
 
-def judge_work(task, start):
+def judge_work(task, start, settings):
     branch, commit = git.head()
     if branch != task.branch:
         raise NotDone(f"The agent left {task.branch}; HEAD is now on {branch or 'no branch'}.")
@@ -39,6 +52,9 @@ def judge_work(task, start):
         card.save(task.card)
         source = card.path(task.card.id)
         problems.append(f"{source} was changed. Only tdn edits it, and tdn has put it back.")
+    # Git does not show a change to a file that is ignored, or that was untracked from the beginning.
+    if config.read(config.PROJECT) != settings.project:
+        problems.append(f"{config.PROJECT} was changed. It belongs to the user; put it back as it was.")
     # Three dots: compare with what was merged from the target, so its own cards do not count.
     changed = own_files(start, commit) & own_files(f"{task.target}...{commit}")
     if changed:

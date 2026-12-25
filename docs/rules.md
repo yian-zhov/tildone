@@ -8,6 +8,10 @@ changes none of your settings files, and your other sessions are unaffected. A b
 the agent gets the reason and a way to fix it. If the hook itself fails, the command is blocked too, and the
 error says why. The receipt lists the rules.
 
+To turn a rule off, set it to `false` in your configuration, for example
+`{"rules": {"unbounded-wait": false}}`. The README describes the
+[configuration files](../README.md#configuration) and how to change a rule's message or add a rule.
+
 The tests run the hook exactly as it is passed to the agent. It has not been tried with the real Claude Code
 yet.
 

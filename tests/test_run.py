@@ -240,7 +240,7 @@ class RulesTest(RunTestCase):
         self.test_the_agents_settings_block_an_unbounded_wait()
         settings = json.loads(self.calls()[0]["args"][-1])
         command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertEqual(shlex.split(command)[-1], str(copy / "tildone/hook.py"))
+        self.assertIn(str(copy / "tildone/hook.py"), shlex.split(command))
 
 
 class StoppingTest(RunTestCase):

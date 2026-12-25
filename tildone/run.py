@@ -3,25 +3,31 @@ import os
 import shutil
 from dataclasses import replace
 
-from tildone import agent, card, close, git, judge, receipt, state, work
+from tildone import agent, card, close, config, git, judge, receipt, state, work
 from tildone.errors import CannotStart
 
 
-def run(request, checks, limits):
+def run(request, checks, options):
     if not request.strip():
         raise CannotStart("the request is empty")
     enter_repository()
     with state.lock() as lock:
+        settings = config.load(options, config.read(config.PROJECT))
         target, base = find_target()
-        found = existing_card(request, checks) or new_card(request, checks, limits.agent_timeout, lock)
+        found = existing_card(request, checks) or new_card(request, checks, settings, lock)
         active = replace(found, status="active")
         private = is_private(found.id)
         print(f"Task {found.id}, to be delivered to {target}. Checks before any work:")
-        before, known = check_before(active, target, base, limits.check_timeout)
-        task = state.save(state.Task(active, target, base, private, before, known))
+        before, known = judge.run_first(active.done_when, settings.check_timeout, (target, base))
+        if receipt.is_weak(before):
+            print(f"Note: {receipt.WEAK}")
+        own = str(card.path(found.id))
+        known = frozenset(entry for entry in known if entry[3:] != own)
+        project = None if settings.project is None else settings.project.decode("utf-8")
+        task = state.save(state.Task(active, target, base, private, before, known, project))
         git.run("switch", "--quiet", "--create", task.branch)
         with work.kept_open(task):
-            work.work(task, close.start(task), agent.first_prompt(active), limits, lock)
+            work.work(task, close.start(task), agent.first_prompt(active), settings, lock)
         close.clean_up(task)
 
 
@@ -71,11 +77,12 @@ def existing_card(request, checks):
     return load_ready(request)
 
 
-def new_card(request, checks, timeout, lock):
+def new_card(request, checks, settings, lock):
     title = card.new_title(request)
     card_id = card.new_id(title, taken_ids())
     is_private(card_id)  # refuses a half-ignored .tildone/ before the agent costs anything
-    checks = checks or accepted_checks(request, timeout, lock)
+    checks = list(dict.fromkeys([*settings.checks, *checks]))
+    checks = checks or accepted_checks(request, settings.agent_timeout, lock)
     return card.Card(card_id, title, "open", (), tuple(checks), request.strip())
 
 
@@ -122,19 +129,3 @@ def accepted_checks(request, timeout, lock):
     if answer.strip().lower() not in ("y", "yes"):
         raise CannotStart("no checks accepted; give your own with --check")
     return checks
-
-
-def check_before(active, target, base, timeout):
-    """Run the checks before any work. Return the results and the files that are not the agent's."""
-    entries = git.status()
-    results = judge.run_checks(active.done_when, timeout)
-    known = git.status()
-    changed = git.tracked(known) - git.tracked(entries)
-    if changed:
-        raise CannotStart(f"the checks change tracked files:\n{git.paths(changed)}")
-    if git.head() != (target, base):
-        raise CannotStart("the checks moved HEAD")
-    if receipt.is_weak(results):
-        print(f"Note: {receipt.WEAK}")
-    own = str(card.path(active.id))
-    return results, frozenset(entry for entry in known if entry[3:] != own)

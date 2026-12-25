@@ -1,0 +1,143 @@
+"""The configuration: defaults, then the user file, the project file and the command line."""
+import json
+import os
+import pathlib
+from dataclasses import dataclass
+
+from tildone import card
+from tildone.rules import RULES
+
+PROJECT = pathlib.Path(".tildone/config.json")
+LIMITS = {"attempts": 3, "agent_timeout": 3600, "check_timeout": 600}
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    attempts: int
+    agent_timeout: int
+    check_timeout: int
+    checks: tuple  # what every new task in this project must pass
+    messages: dict  # built-in rules that are on: name -> the user's text, or None
+    commands: dict  # rules the user added: name -> shell command
+    turned_off: tuple  # built-in rules that are off
+    project: bytes  # the project file as the agent must leave it, or None
+
+
+def load(options, project):
+    """Merge the user file, the content of a project file or None, and the limits from the command line.
+
+    A limit that the command line did not give is None in `options`.
+    """
+    layers = [(user_path(), read(user_path())), (PROJECT, project)]
+    values = {**LIMITS, "checks": (), "rules": {name: True for name in RULES}}
+    for path, data in layers:
+        if data is not None:
+            try:
+                merge(values, parse(data), is_user=path != PROJECT)
+            except (ValueError, card.CardError) as error:
+                raise ConfigError(f"{path}: {error}") from error
+    values.update((name, value) for name, value in options.items() if value is not None)
+    rules = values.pop("rules")
+    on = {name: value for name, value in rules.items() if value is not False}
+    return Config(
+        **values,
+        messages={name: value["message"] if value is not True else None
+                  for name, value in on.items() if name in RULES},
+        commands={name: value["command"] for name, value in on.items() if name not in RULES},
+        turned_off=tuple(name for name in RULES if name not in on),
+        project=project,
+    )
+
+
+def user_path():
+    home = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
+    if not os.path.isabs(home):
+        raise ConfigError(f"XDG_CONFIG_HOME: {home!r} is not an absolute path")
+    return pathlib.Path(home) / "tildone/config.json"
+
+
+def read(path):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def parse(data):
+    value = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise ValueError("the file must hold a JSON object")
+    return value
+
+
+def unique(pairs):
+    names = [name for name, _ in pairs]
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError(f"{name}: given twice")
+    return dict(pairs)
+
+
+def merge(values, layer, is_user):
+    for name, value in layer.items():
+        if name in LIMITS:
+            if type(value) is not int or value < 1:  # a bool is an int too
+                raise ValueError(f"{name}: must be a positive whole number")
+            values[name] = value
+        elif name == "checks":
+            if is_user:
+                raise ValueError("checks: only a project file may list checks")
+            values[name] = checks(value)
+        elif name == "rules":
+            if not isinstance(value, dict):
+                raise ValueError("rules: must be an object with a rule's name for each key")
+            for rule, setting in value.items():
+                values[name][rule] = merge_rule(values[name], rule, setting, is_user)
+        else:
+            raise ValueError(f"{name}: unknown key")
+
+
+def checks(value):
+    if not isinstance(value, list) or not all(isinstance(check, str) for check in value):
+        raise ValueError("checks: must be a list of commands")
+    for check in value:
+        card.check_line("checks", check)
+    return tuple(value)
+
+
+def merge_rule(rules, name, setting, is_user):
+    key = f"rules.{name}"
+    if not is_user and name not in RULES:
+        raise ValueError(f"{key}: a project file may name only built-in rules ({', '.join(RULES)})")
+    if isinstance(setting, dict) and len(setting) == 1:
+        (kind, text), = setting.items()
+        if kind == "command":
+            return added_rule(key, name, text)
+        if kind != "message":
+            raise ValueError(f"{key}.{kind}: unknown key")
+        if name not in RULES:
+            raise ValueError(f"{key}: only a built-in rule ({', '.join(RULES)}) can have a message")
+        if not isinstance(text, str) or "{loop}" not in text:
+            raise ValueError(f"{key}.message: must be text with {{loop}} where the loop belongs")
+        return setting
+    if not isinstance(setting, bool):
+        raise ValueError(f'{key}: must be true, false, {{"message": ...}} or {{"command": ...}}')
+    if name not in rules:
+        raise ValueError(f"{key}: there is no such rule")
+    if setting and rules[name] is not False:
+        return rules[name]  # already on, perhaps with the user's own message or command
+    return setting
+
+
+def added_rule(key, name, command):
+    if name in RULES:
+        raise ValueError(f"{key}: this is a built-in rule; an added rule needs another name")
+    if not card.ID.fullmatch(name):
+        raise ValueError(f"{key}: a name may hold only a-z, 0-9 and '-'")
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError(f"{key}.command: must be a shell command")
+    return {"command": command}

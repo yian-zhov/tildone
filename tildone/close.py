@@ -27,10 +27,10 @@ def start(task):
     return git.head()[1]
 
 
-def close(task, verified, after):
+def close(task, verified, after, settings):
     check_target(task, verified)
     text = receipt.render(
-        task, verified, after,
+        task, verified, after, settings,
         finished=datetime.datetime.now(datetime.timezone.utc),
         changed=git.changed(task.target, verified, "--", ".", ":(exclude).tildone"),
     )

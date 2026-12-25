@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 from dataclasses import dataclass
+from typing import Optional
 
 from tildone import card, git, process
 from tildone.errors import CannotStart
@@ -22,6 +23,7 @@ class Task:
     private: bool
     before: tuple  # one process.Result for each check, from before any work
     known: frozenset  # git.status() entries that are not the agent's
+    project: Optional[str]  # the project file when the task began
     sessions: tuple = ()
     rounds: int = 0
 

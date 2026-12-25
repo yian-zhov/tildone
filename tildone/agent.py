@@ -92,20 +92,28 @@ def propose(request, timeout, lock):
     return tuple(check.strip() for check in checks)
 
 
-def work(prompt, session, first, checks, timeout, lock):
+def work(prompt, session, first, checks, settings, lock):
     allow = ["Bash(git add *)", "Bash(git commit *)", *(f"Bash({check})" for check in checks)]
-    # By path and with -I, not -m: the working directory is the user's, and may hold modules of the same name.
-    hook = {"type": "command", "command": shlex.join([sys.executable, "-I", str(HOOK)])}
-    settings = {
+    hooks = [{"type": "command", "command": command} for command in rule_commands(settings)]
+    claude_settings = {
         "permissions": {"allow": allow},
-        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]},
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": hooks}] if hooks else []},
     }
     options = [
         "--session-id" if first else "--resume", session,
         "--permission-mode", "acceptEdits",
-        "--settings", json.dumps(settings),
+        "--settings", json.dumps(claude_settings),
     ]
-    call(prompt, options, timeout, lock)
+    call(prompt, options, settings.agent_timeout, lock)
+
+
+def rule_commands(settings):
+    commands = list(settings.commands.values())
+    if settings.messages:
+        # By path and with -I, not -m: the working directory is the user's, and may hold modules of the same name.
+        built_in = [sys.executable, "-I", str(HOOK), json.dumps(settings.messages)]
+        commands.insert(0, shlex.join(built_in))
+    return commands
 
 
 def call(prompt, options, timeout, lock):

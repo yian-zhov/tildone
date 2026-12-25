@@ -1,46 +1,39 @@
 """The rounds that run and resume share: the agent works, then tdn judges."""
 import contextlib
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from tildone import agent, card, close, git, judge, state
 from tildone.errors import NotDone
 
 
-@dataclass(frozen=True)
-class Limits:
-    attempts: int
-    agent_timeout: int
-    check_timeout: int
-
-
-def settle(task, start, timeout):
+def settle(task, start, settings):
     """Judge the branch as it is now, and close the task if nothing is wrong."""
-    problems = judge.judge_work(task, start)
+    problems = judge.judge_work(task, start, settings)
     if problems:
         return task, problems
     verified = git.head()[1]
-    after = judge.run_checks(task.card.done_when, timeout)
+    after = judge.run_checks(task.card.done_when, settings.check_timeout)
     problems = judge.judge_checks(task, verified, after)
     entries = git.status()
     task = state.save(replace(task, known=task.known | (entries - git.tracked(entries))))
     if not problems:
-        close.close(task, verified, after)
+        close.close(task, verified, after, settings)
     return task, problems
 
 
-def work(task, start, prompt, limits, lock):
+def work(task, start, prompt, settings, lock):
     session = str(uuid.uuid4())
     task = replace(task, sessions=(*task.sessions, session))
-    for number in range(1, limits.attempts + 1):
+    for number in range(1, settings.attempts + 1):
         task = state.save(replace(task, rounds=task.rounds + 1))
-        print(f"Round {number} of {limits.attempts}: the agent is working...")
-        agent.work(prompt, session, number == 1, task.card.done_when, limits.agent_timeout, lock)
-        task, problems = settle(task, start, limits.check_timeout)
+        print(f"Round {number} of {settings.attempts}: the agent is working...")
+        agent.work(prompt, session, number == 1, task.card.done_when, settings, lock)
+        task, problems = settle(task, start, settings)
         if not problems:
             return
         prompt = agent.again(problems)
-    raise NotDone(f"Still failing after round {limits.attempts}:\n\n" + "\n\n".join(problems))
+    raise NotDone(f"Still failing after round {settings.attempts}:\n\n" + "\n\n".join(problems))
 
 
 @contextlib.contextmanager

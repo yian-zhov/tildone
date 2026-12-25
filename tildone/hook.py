@@ -1,5 +1,7 @@
 """The hook Claude Code runs before each Bash command: JSON on stdin, a denial on stdout.
 
+Its argument is a JSON object: each built-in rule that is on, with the user's own message or null.
+
 Started as a file with `python -I`, so that nothing in the user's repository is imported. An error exits
 with 2, which Claude Code treats as a refusal: a rule that cannot run never lets a command through.
 """
@@ -16,7 +18,8 @@ def main():
     call = json.load(sys.stdin)["tool_input"]
     if not isinstance(call["command"], str):
         raise TypeError("the command is not text")
-    reasons = [reason for reason in (check(call) for check in RULES.values()) if reason]
+    messages = json.loads(sys.argv[1])
+    reasons = [reason for reason in (RULES[name](call, messages[name]) for name in messages) if reason]
     if reasons:
         print(json.dumps({
             "hookSpecificOutput": {

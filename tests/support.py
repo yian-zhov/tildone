@@ -65,6 +65,7 @@ class RunTestCase(unittest.TestCase):
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
             "FAKE_STATE": str(self.temp),
+            "XDG_CONFIG_HOME": str(self.temp / "config"),  # never the real user's configuration
         }
         self.git("init", "-q")
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -89,6 +90,20 @@ class RunTestCase(unittest.TestCase):
 
     def read(self, name):
         return (self.repo / name).read_text(encoding="utf-8")
+
+    def configure(self, user=None, project=None):
+        self.user_file = self.temp / "config/tildone/config.json"
+        self.project_file = self.repo / ".tildone/config.json"
+        for path, value in ((self.user_file, user), (self.project_file, project)):
+            path.unlink(missing_ok=True)
+            if value is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(value if isinstance(value, str) else json.dumps(value))
+
+    def settings(self, number=0):
+        """The settings that the agent got in one call."""
+        args = self.calls()[number]["args"]
+        return json.loads(args[args.index("--settings") + 1])
 
     def command(self, *args, steps=(), verb="run"):
         (self.temp / "steps").write_text(json.dumps(steps))

@@ -1,23 +1,35 @@
 """Continue an interrupted task from what the repository holds now, not from what the last run said."""
-from tildone import agent, card, close, git, state, work
+from dataclasses import replace
+
+from tildone import agent, card, close, config, git, state, work
 from tildone.errors import CannotStart, NotDone
 from tildone.run import branch_exists, enter_repository, refuse_dirty
 
 
-def resume(card_id, limits):
+def resume(card_id, options):
     enter_repository()
     with state.lock() as lock:
         task = find(card_id)
         if not is_delivered(task):
             switch_to(task)
+            settings = load_settings(task, options)
             with work.kept_open(task):
                 start = recover(task)
                 print(f"Task {task.card.id}, to be delivered to {task.target}. Checking the work as it is now:")
-                task, problems = work.settle(task, start, limits.check_timeout)
+                task, problems = work.settle(task, start, settings)
                 if problems:
                     print("Not finished yet. A new agent session continues.")
-                    work.work(task, start, agent.continue_prompt(task.card, problems), limits, lock)
+                    work.work(task, start, agent.continue_prompt(task.card, problems), settings, lock)
         close.clean_up(task)
+
+
+def load_settings(task, options):
+    """Use the project file the task began with: the agent may have changed the one that is there now.
+
+    What is there now may also be the user's edit, so that is what a new session must leave as it is.
+    """
+    began_with = None if task.project is None else task.project.encode("utf-8")
+    return replace(config.load(options, began_with), project=config.read(config.PROJECT))
 
 
 def find(card_id):

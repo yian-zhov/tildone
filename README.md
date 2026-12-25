@@ -2,7 +2,7 @@
 
 **Coding agents that work til it's done, and prove it.**
 
-> Status: early. `tdn run` and `tdn resume` work; `tdn init` is planned. The tests use a scripted stand-in for
+> Status: early. `tdn init`, `tdn run` and `tdn resume` work. The tests use a scripted stand-in for
 > the agent. With the real Claude Code, `tdn run` has finished one small task, and `tdn resume` has finished two
 > small tasks whose run was killed. The enforced rule has not been tried with the real Claude Code yet.
 > [docs/design.md](docs/design.md) describes the whole first version.
@@ -27,6 +27,17 @@ git clone <this repository> tildone
 python3 -m pip install ./tildone
 ```
 
+## Set up a repository (optional)
+
+```bash
+tdn init
+```
+
+`tdn run` works without this. `tdn init` checks that `tdn` can work in the repository, asks for the commands that
+must pass before any task is done, runs each once to show how it stands, and writes them to
+`.tildone/config.json` for you to commit. It never starts the agent. Give the commands as `--check CMD` to skip
+the question. With `--private`, it also adds `.tildone/` to `.git/info/exclude`.
+
 ## Use
 
 In a repository with no uncommitted files, on the branch that should receive the work:
@@ -45,8 +56,9 @@ tdn run "Add CSV export" --check "python3 -m unittest discover -s tests"
 4. when everything passes, writes a receipt in `.tildone/receipts/`, marks the card `done`, fast-forwards
    your branch and deletes the task branch.
 
-Repeat `--check` for several checks. Without it, the agent proposes some and you accept or refuse them. To
-run an open card that already exists, give its id: `tdn run add-csv-export`. A single word in that form is
+Repeat `--check` for several checks. They are added to the checks in `.tildone/config.json`. If there are none
+in either place, the agent proposes some and you accept or refuse them. An existing card keeps its own checks.
+To run an open card that already exists, give its id: `tdn run add-csv-export`. A single word in that form is
 always read as an id, so describe a new request in more than one word. `tdn run --help` lists the limits on
 rounds and time.
 
@@ -57,15 +69,16 @@ ordinary shell commands. There is no sandbox, and Claude Code usage is billed as
 **One rule is enforced.** While the agent works on a task, a hook blocks Bash commands that wait in a loop with
 no upper bound, and tells the agent how to add one. `tdn` passes the hook to that session only and does not
 change your settings files. [docs/rules.md](docs/rules.md) says what the rule blocks, what it misses and how
-often it was wrong.
+often it was wrong. You can turn it off, change its message or add rules: see [Configuration](#configuration).
 
 **If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with
 1 and prints what failed. Your branch is unchanged, the card stays `active`, and the work stays on the task
 branch, which is left checked out. Continue it with `tdn resume`, or delete the branch and start again.
 `tdn run` refuses to start from a task branch, so switch back to your own branch before the next task.
 
-**To keep cards and receipts private,** add `.tildone/` to `.git/info/exclude`. `tdn` then writes the same
-files and never commits them. Receipts leave out command output, because it can contain secrets.
+**To keep cards and receipts private,** use `tdn init --private`, or add `.tildone/` to `.git/info/exclude`
+yourself. `tdn` then writes the same files and never commits them. Receipts leave out command output, because it
+can contain secrets.
 
 ## Resume
 
@@ -98,13 +111,61 @@ resumed only in the working tree where it started, not in another clone. Only on
 tree at a time. If `tdn` was killed and its agent is still running, `tdn resume` refuses until the agent ends,
 and names the lock file so you can find the process.
 
-## Planned
+## Configuration
 
-```bash
-tdn init      # set up TilDone in a repository
+Two optional JSON files. The project file wins over the user file, and command-line options win over both.
+
+- User: `~/.config/tildone/config.json`, or `$XDG_CONFIG_HOME/tildone/config.json` if that variable is set.
+- Project: `.tildone/config.json`, written by `tdn init`.
+
+| Key | Value | Default |
+|---|---|---|
+| `checks` | list of commands that every new task must pass; project file only | none |
+| `attempts` | rounds the agent gets | 3 |
+| `agent_timeout` | seconds for each round | 3600 |
+| `check_timeout` | seconds for each check | 600 |
+| `rules` | object with one entry for each rule, as below | the built-in rules are on |
+
+| Entry in `rules` | Effect |
+|---|---|
+| `"unbounded-wait": false` | turns the rule off; the receipt says so |
+| `"unbounded-wait": true` | in the project file, turns on again what the user file turned off |
+| `"unbounded-wait": {"message": "..."}` | replaces the text the agent gets; `{loop}` stands for the blocked loop |
+| `"my-rule": {"command": "..."}` | adds a rule of your own; user file only |
+
+A key or value that `tdn` does not know is an error, and nothing starts. `tdn` reads the files once, when it
+starts. A task whose agent changes the project file is not finished until the file is as it was.
+
+A task keeps the project file it started with, also when you resume it. To change a limit or a rule for a task
+that is already open, use the user file or the command line; `tdn resume` reads those again.
+
+### Add a rule
+
+A rule is any program that speaks the protocol of Claude Code's `PreToolUse` hooks. It gets the call as JSON on
+stdin before each Bash command. Exit 0 lets the command through; exit 2 blocks it, and the agent gets what the
+program wrote to stderr.
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+if "push --force" in json.load(sys.stdin)["tool_input"]["command"]:
+    sys.stderr.write("Do not force-push. Push to a new branch instead.\n")
+    sys.exit(2)
 ```
 
-Personal settings and rules will live outside this repository and plug in through a documented interface.
+Name it in the user file. The command runs in a shell:
+
+```json
+{"rules": {"no-force-push": {"command": "~/my-rules/no-force-push.py"}}}
+```
+
+A project file can name only built-in rules. It cannot add one, because cloning a repository must not install a
+program that runs on every command.
+
+**Read a cloned repository's `.tildone/config.json` before you use `tdn` in it.** Its `checks` are shell commands
+that run with your permissions, before and after the agent's work.
 
 ## Development
 
