@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": false,
+  "expected": "tie",
+  "partial_fails": "test_an_unused_shop_can_be_freed"
+}

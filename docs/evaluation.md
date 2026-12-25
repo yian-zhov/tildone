@@ -8,6 +8,8 @@ does it take in time and money? Losses are published as well as wins.
 
 ## Results
 
+### First suite
+
 Run in December 2026 with TilDone at commit 870fa2c, Claude Code 2.1.358 and `claude-sonnet-5-6`.
 
 **It is a tie.** Both arms completed every trial, and neither made a false claim. The evaluation shows no gain in
@@ -40,6 +42,11 @@ What this does and does not show:
 Ten of the interrupted trials first failed because the account reached its usage limit, five in each arm. As
 described under [Reproduce](#reproduce), those results were removed and the trials were run again. The cost of
 interrupted trials is left out, because a killed call reports none.
+
+### Second suite
+
+Not run yet. The tasks, what is expected of them and [how tasks are chosen](#choosing-tasks-of-the-second-suite)
+were written down before any run.
 
 ## The two arms
 
@@ -101,9 +108,11 @@ continuing is easy for both arms.
 
 ## Tasks
 
-Each directory in `eval/tasks/` holds the start of a small Python repository, the request, the visible checks,
-the hidden test, and a reference solution. Most also hold a partial solution, which looks finished and passes the
-visible checks, but misses one requirement.
+The first suite is in `eval/tasks/`, the second in `eval/tasks-second/`. Each directory holds the start of a small
+Python repository, the request, the visible checks, the hidden test, and a reference solution. Most also hold a
+partial solution, which looks finished and passes the visible checks, but misses one requirement.
+
+### Tasks of the first suite
 
 | Task | What makes it hard | Visible checks before any work | Missed by the partial solution | Expected |
 |---|---|---|---|---|
@@ -122,6 +131,63 @@ checks. If an agent misses a requirement that no visible check covers, `tdn` clo
 false claim in both arms. `tdn` can help where an agent stops with a failing check, forgets to commit or is
 interrupted.
 
+### Tasks of the second suite
+
+The first suite was too easy to tell the arms apart. These tasks start with more code, documents and tests, and ask
+for more. The aim is to find out whether the arms differ, not to make `tdn` win:
+
+- The visible checks fail before any work and cover most of the request, as in a careful project. So a session can
+  really end while they still fail, which is the case where `tdn` can help.
+- The hidden tests check only what the request, or a document that it names, says or clearly implies.
+- Both arms get the same text, checks, permissions and limits, as in the first suite.
+
+| Task | The work | What makes it hard | Missed by the partial solution | Expected |
+|---|---|---|---|---|
+| `crash-safe-store` | make a log-based store keep its promises after a crash at any step | the order of writes, syncs and renames; a refused write in the middle of the log | half a record stays after a refused write, and the next one is joined to it | either |
+| `expand-words` | expand quotes, parameters, defaults and patterns as a document says | many rules that affect each other: quoting inside a default inside quotes, splitting, laziness | wildcards that come from the value of a variable | either |
+| `fast-matching` | make every operation of an order book fast, with the same results | sums over prices and over places in a queue; leaving no trace of an order that is gone | an id that is used again after a cancel | either |
+| `incremental-site` | render only pages whose output can have changed | finding everything a page depends on, also what did not exist before | a new template that hides the one of the theme | either |
+| `mux-protocol` | implement a protocol with streams and flow control from its specification | many small rules, but each is written down | an END that waits for credit, although it needs none | tie |
+| `two-shops` | move the state of eleven modules from globals into a class | many places, but the work is mostly mechanical | a cache that keeps shops alive that nobody uses | tie |
+
+"Tie" and "either" mean the same as above. The predictions in more detail:
+
+- Most sessions will run the visible checks until they pass, so most failures will be requirements that only the
+  hidden test covers. `tdn` does not see those either. The most likely result is again no clear difference in
+  completion.
+- If there is a difference, it will come from sessions that end with a failing check, at a limit or without a
+  commit. That is most likely in `crash-safe-store`, `expand-words` and `incremental-site`.
+- `tdn` will cost more where it needs another round.
+
+The visible speed test of `fast-matching` measures processor time, not elapsed time, so that a busy machine does not
+decide it. The reference solution needs less than an eighth of the limit.
+
+### Choosing tasks of the second suite
+
+A task that every trial completes, or none, says nothing about the difference between the arms. Which tasks are
+kept is decided by calibration, with a rule that was fixed before the first run:
+
+1. **Calibrate.** Run each task twice in each arm, uninterrupted.
+2. **Choose.** Put the four trials of a task together, without regard to the arm. Keep the task if one, two or
+   three of them are complete. Drop it if none or all are.
+3. **Measure.** Run each task that was kept eight times in each arm, with the same settings, another seed and an
+   empty results file. Only these trials are the result. No task is dropped or added after this point.
+4. **Publish** both: the calibration with all six tasks, marked as such, and the result.
+
+If no task is kept, the suite cannot tell the arms apart. Then step 3 is left out, and that is what gets published.
+
+The rule must treat the arms alike. Suppose tasks were kept because `plain` failed them. Some of those failures are
+bad luck, and in new trials luck is average again. `plain` would then improve for no reason in some comparisons,
+and a result that counted the first trials would favor `tdn`. Counting both arms together does not favor either, and
+new trials keep the luck of the calibration out of the result.
+
+The rule has a price: with four trials, a task that is sometimes missed can still be dropped by chance. The
+completion rates of the chosen tasks also say nothing about tasks in general.
+
+If a trial shows that a task is broken, for example that its hidden test asks for something that the request does not
+imply, the task is corrected for both arms and its calibration starts again. This is published too. Agent errors
+from an outage or a usage limit are handled as described under [Reproduce](#reproduce).
+
 ## Reproduce
 
 Check the tasks. This is free and does not start Claude Code. It shows that the hidden test fails before any
@@ -132,12 +198,26 @@ fails the hidden test:
 python3 eval/run.py --check-tasks
 ```
 
+This covers both suites. Add `--suite first` or `--suite second` for one of them. The second takes longer, because
+the old code of `fast-matching` runs until the time limit of its tests.
+
 Run the trials. **This starts the real Claude Code and costs money.** `--max-usd` is required:
 
 ```bash
 python3 eval/run.py --repeats 3 --max-usd 15
 python3 eval/run.py --repeats 3 --interrupt 45 --max-usd 50
 python3 eval/report.py eval/results/results.jsonl
+```
+
+Without `--suite`, trials use the first suite. The second needs higher limits for each call, and separate files for
+the calibration and the result. `LIMIT` is the most you want to spend, and `KEPT` the names of the chosen tasks,
+separated by commas:
+
+```bash
+python3 eval/run.py --suite second --repeats 2 --seed 2 --max-usd-per-call 2 --agent-timeout 1800 \
+    --out eval/results/second-calibration.jsonl --max-usd LIMIT
+python3 eval/run.py --suite second --tasks KEPT --repeats 8 --seed 3 --max-usd-per-call 2 --agent-timeout 1800 \
+    --out eval/results/second.jsonl --max-usd LIMIT
 ```
 
 - `--max-usd` limits everything in the results file together, including earlier runs and calls that were killed. A

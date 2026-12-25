@@ -87,12 +87,17 @@ def report(records):
         parts.append(f"{label}: {', '.join(sorted({record[name] for record in records}))}")
     used = sorted({model for record in records for model in record["models"]})
     parts.append(f"Models that Claude Code reported: {', '.join(used) or 'none'}")
-    for scenario in sorted({record["scenario"] for record in records}, key=lambda name: (name != "uninterrupted", name)):
-        chosen = [record for record in records if record["scenario"] == scenario]
+    groups = {}
+    for record in records:
+        # Results from before there was a second suite do not name theirs.
+        groups.setdefault((record.get("suite", "first"), record["scenario"]), []).append(record)
+    for suite, scenario in sorted(groups, key=lambda group: (group[0], group[1] != "uninterrupted", group[1])):
+        chosen = groups[suite, scenario]
         arms = {arm: [record for record in chosen if record["arm"] == arm] for arm in ARMS}
         arms = {arm: found for arm, found in arms.items() if found}
         _, _, seconds = scenario.partition("-")
-        parts.append(f"## Interrupted after {seconds} s" if seconds else "## Uninterrupted")
+        title = f"interrupted after {seconds} s" if seconds else "uninterrupted"
+        parts.append(f"## {title.capitalize()}" if suite == "first" else f"## {suite.capitalize()} suite: {title}")
         parts.append(summary(arms))
         if seconds:
             parts.append(interruptions(arms))

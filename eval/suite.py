@@ -11,7 +11,8 @@ import sys
 import tempfile
 from dataclasses import dataclass
 
-TASKS = pathlib.Path(__file__).resolve().parent / "tasks"
+HERE = pathlib.Path(__file__).resolve().parent
+SUITES = {"first": HERE / "tasks", "second": HERE / "tasks-second"}  # no task name is in both
 JUDGE_TIMEOUT = 300
 
 
@@ -22,6 +23,7 @@ class SuiteError(Exception):
 @dataclass(frozen=True)
 class Task:
     name: str
+    suite: str
     request: str
     checks: tuple
     passes_before: bool  # do the visible checks pass before any work?
@@ -31,18 +33,19 @@ class Task:
 
     @property
     def path(self):
-        return TASKS / self.name
+        return SUITES[self.suite] / self.name
 
 
-def names():
-    return sorted(path.name for path in TASKS.iterdir() if path.is_dir())
+def names(suite):
+    return sorted(path.name for path in SUITES[suite].iterdir() if path.is_dir())
 
 
 def load(name):
-    source = TASKS / name
+    suite = next(suite for suite in SUITES if name in names(suite))
+    source = SUITES[suite] / name
     fields = json.loads((source / "task.json").read_text(encoding="utf-8"))
     request = (source / "request.md").read_text(encoding="utf-8").strip()
-    task = Task(name=name, request=request, **{**fields, "checks": tuple(fields["checks"])})
+    task = Task(name=name, suite=suite, request=request, **{**fields, "checks": tuple(fields["checks"])})
     if task.expected not in ("tie", "either"):
         raise SuiteError(f"{name}: expected is {task.expected!r}")
     if bool(task.partial_fails) == bool(task.no_partial):

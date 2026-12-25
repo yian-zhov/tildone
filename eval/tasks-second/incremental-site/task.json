@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": false,
+  "expected": "either",
+  "partial_fails": "test_a_new_template_that_goes_before_the_theme"
+}

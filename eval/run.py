@@ -44,14 +44,20 @@ def names_from(known):
     return parse
 
 
+def chosen_tasks(args):
+    suites = [args.suite] if args.suite else list(suite.SUITES) if args.check_tasks else ["first"]
+    known = [name for one in suites for name in suite.names(one)]
+    return names_from(known)(args.tasks) if args.tasks else known
+
+
 def command_line():
-    tasks = suite.names()
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     add = parser.add_argument
     add("--check-tasks", action="store_true", help="prove that the tasks work, at no cost, and stop")
-    add("--tasks", type=names_from(tasks), default=tasks, metavar="NAME,...", help="default: all")
+    add("--suite", choices=tuple(suite.SUITES), help="default: first; with --check-tasks: both")
+    add("--tasks", metavar="NAME,...", help="default: all of the suite")
     add("--arms", type=names_from(trial.ARMS), default=trial.ARMS, metavar="NAME,...", help="default: plain,tdn")
     add("--repeats", type=positive(int), default=1, metavar="N", help="trials per task and arm; default: 1")
     add("--interrupt", type=positive(int), metavar="SECONDS",
@@ -161,7 +167,7 @@ class Runner:
             task, arm, self.args.interrupt, self.settings, self.claude, folder, self.stop
         ).run()
         record = {
-            "task": name, "arm": arm, "repeat": repeat, "scenario": self.scenario, **measured,
+            "suite": task.suite, "task": name, "arm": arm, "repeat": repeat, "scenario": self.scenario, **measured,
             "commit": self.version, "files": str(folder.relative_to(self.args.out.parent)),
         }
         with self.turn:
@@ -214,6 +220,10 @@ def results_file(out, settings):
 def main():
     parser = command_line()
     args = parser.parse_args()
+    try:
+        args.tasks = chosen_tasks(args)
+    except argparse.ArgumentTypeError as problem:
+        parser.error(f"argument --tasks: {problem}")
     if args.check_tasks:
         return 0 if suite.check_tasks(args.tasks, args.jobs) else 1
     if args.max_usd is None:

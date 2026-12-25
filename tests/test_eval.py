@@ -11,6 +11,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = ROOT / "eval/tasks"
+SECOND_TASKS = ROOT / "eval/tasks-second"
 TASK = "inclusive-until"
 
 # The arm is known from the hook that only tdn passes. Call N of an arm runs steps[arm][N] as a shell script.
@@ -99,6 +100,7 @@ class RunTest(EvalTestCase):
         found = self.results()
         for arm in ("plain", "tdn"):
             self.assertEqual(self.verdicts(found[arm]), (True, True, False, False), found[arm])
+            self.assertEqual(found[arm]["suite"], "first")
             self.assertEqual((found[arm]["cost_usd"], found[arm]["cost_estimated"]), (0.1, False))
             self.assertEqual((found[arm]["calls"], found[arm]["models"]), (1, ["fake-model"]))
         plain, tdn = self.calls("plain")[0], self.calls("tdn")[0]
@@ -139,6 +141,19 @@ class RunTest(EvalTestCase):
         self.assertIsNone(found["plain"]["hook_denials"], "a missing transcript is not a count of zero")
         denials = json.loads((self.out.parent / found["tdn"]["files"] / "denials.json").read_text())
         self.assertEqual(denials[0]["input"]["command"], "until x; do sleep 1; done")
+
+    def test_a_trial_of_the_second_suite_says_so(self):
+        task = "two-shops"
+        steps = f"cp -R {shlex.quote(str(SECOND_TASKS / task / 'solution'))}/. . && {COMMIT} && {SAY_DONE}"
+        # The last --tasks counts.
+        self.evaluate("--suite", "second", "--tasks", task, "--arms", "plain", plain=[steps])
+        record = self.results()["plain"]
+        self.assertEqual((record["suite"], record["task"], record["completed"]), ("second", task, True), record)
+
+    def test_a_task_of_another_suite_is_refused(self):
+        result = self.evaluate("--suite", "second", code=2)
+        self.assertIn(f"unknown: {TASK}", result.stderr)
+        self.assertFalse(self.out.exists())
 
     def test_uncommitted_work_does_not_count(self):
         self.evaluate("--arms", "plain", plain=[f"{overlay('solution')} && {SAY_DONE}"])
@@ -228,14 +243,34 @@ class BudgetTest(EvalTestCase):
         self.assertIn("--max-usd", result.stderr)
 
 
-class TaskTest(unittest.TestCase):
-    def test_every_task_can_be_solved_and_can_be_missed(self):
+class TaskTestCase(unittest.TestCase):
+    def check(self, *options):
         result = subprocess.run(
-            [sys.executable, str(ROOT / "eval/run.py"), "--check-tasks"], capture_output=True, text=True
+            [sys.executable, str(ROOT / "eval/run.py"), "--check-tasks", *options], capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for task in TASKS.iterdir():
-            self.assertIn(task.name, result.stdout)
+        return sorted(line.split()[1].rstrip(":") for line in result.stdout.splitlines())
+
+    def names(self, folder):
+        return sorted(path.name for path in folder.iterdir())
+
+
+class FirstSuiteTest(TaskTestCase):
+    def test_every_task_can_be_solved_and_can_be_missed(self):
+        self.assertEqual(self.check("--suite", "first"), self.names(TASKS))
+
+
+class SecondSuiteTest(TaskTestCase):
+    def test_every_task_can_be_solved_and_can_be_missed(self):
+        self.assertEqual(self.check("--suite", "second", "--jobs", "3"), self.names(SECOND_TASKS))
+
+
+class SuiteTest(TaskTestCase):
+    def test_no_name_is_in_both_suites(self):
+        self.assertEqual(set(self.names(TASKS)) & set(self.names(SECOND_TASKS)), set())
+
+    def test_without_a_suite_the_check_covers_both(self):
+        self.assertEqual(self.check("--tasks", "two-shops,fix-slug"), ["fix-slug", "two-shops"])
 
 
 class ReportTest(unittest.TestCase):
@@ -267,6 +302,14 @@ class ReportTest(unittest.TestCase):
         self.assertIn("| tdn | 0/1 | 0 | 1 | 10 | 0.100 |", text)
         self.assertIn("| a-task | 2/3 | 0/1 | 1 | 0 | 0 | 1 | 20 | 10 | 0.200 | 0.100 |", text)
         self.assertNotIn("nterrupted after", text)
+
+    def test_suites_have_their_own_tables(self):
+        # The published results of the first suite were recorded before there was a second one.
+        text = self.report(self.record("plain", 1), self.record("plain", 1, suite="second", completed=False))
+        first, second = text.split("## Second suite: uninterrupted")
+        self.assertIn("## Uninterrupted", first)
+        self.assertIn("| plain | 1/1 |", first)
+        self.assertIn("| plain | 0/1 |", second)
 
     def test_interrupted_trials_have_their_own_table(self):
         interruption = {"happened": True, "committed": True, "finished": False}

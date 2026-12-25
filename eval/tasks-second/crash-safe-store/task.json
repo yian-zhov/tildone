@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": false,
+  "expected": "either",
+  "partial_fails": "test_changes_after_a_refused_write_are_durable"
+}
