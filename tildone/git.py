@@ -35,6 +35,11 @@ def status():
     return frozenset(entry for entry in listed.split("\0") if entry)
 
 
+def changed(*args):
+    """The files that `git diff` names for these arguments."""
+    return run("diff", "--name-only", "--no-renames", *args).splitlines()
+
+
 def tracked(entries):
     return frozenset(entry for entry in entries if not entry.startswith("??"))
 

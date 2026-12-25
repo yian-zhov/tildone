@@ -1,144 +1,12 @@
 import json
-import os
-import pathlib
 import re
 import shlex
 import shutil
 import signal
 import subprocess
-import sys
-import tempfile
-import time
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-# Stands in for `claude`. Call N runs steps[N] as a shell script in the working directory. Whatever the
-# script prints replaces the normal JSON result, and its exit code becomes the agent's.
-FAKE_CLAUDE = """#!{python}
-import json, os, pathlib, subprocess, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-calls = state / "calls"
-number = len(calls.read_text().splitlines()) if calls.exists() else 0
-with calls.open("a") as log:
-    log.write(json.dumps({{"args": sys.argv[1:], "prompt": sys.stdin.read()}}) + "\\n")
-steps = json.loads((state / "steps").read_text())
-if number >= len(steps):
-    sys.exit("fake claude: unexpected call")
-step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=True)
-print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
-sys.exit(step.returncode)
-"""
-WORK = "echo hello > out.txt; git add out.txt; git commit -qm 'feat: add out'"
-CHECK = "test -f out.txt"
-CARD = """---
-id: {id}
-title: Add out
-status: {status}
-deps:{deps}
-done_when:
-- test -f out.txt
----
-
-Add out, please.
-"""
-
-
-class RunTestCase(unittest.TestCase):
-    """A temporary repository and a scripted agent. Each class below can run in its own process."""
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.temp = pathlib.Path(temp.name).resolve()
-        self.repo, self.bin = self.temp / "repo", self.temp / "bin"
-        self.repo.mkdir()
-        self.bin.mkdir()
-        claude = self.bin / "claude"
-        claude.write_text(FAKE_CLAUDE.format(python=sys.executable))
-        claude.chmod(0o755)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-            "PYTHONPATH": str(ROOT),
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "FAKE_STATE": str(self.temp),
-        }
-        self.git("init", "-q")
-        self.git("symbolic-ref", "HEAD", "refs/heads/main")
-        self.git("config", "user.name", "Test")
-        self.git("config", "user.email", "test@example.com")
-        self.write("README", "start\n")
-        self.git("add", ".")
-        self.git("commit", "-qm", "chore: start")
-        self.base = self.git("rev-parse", "main")
-
-    def git(self, *args):
-        result = subprocess.run(
-            ["git", *args], cwd=self.repo, env=self.env, capture_output=True, text=True
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout.strip()
-
-    def write(self, name, text):
-        path = self.repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-
-    def read(self, name):
-        return (self.repo / name).read_text(encoding="utf-8")
-
-    def command(self, *args, steps=()):
-        (self.temp / "steps").write_text(json.dumps(steps))
-        return [sys.executable, "-m", "tildone", "run", *args]
-
-    def tdn(self, *args, steps=(), stdin="", cwd=None):
-        return subprocess.run(
-            self.command(*args, steps=steps), cwd=cwd or self.repo, env=self.env,
-            input=stdin, capture_output=True, text=True, timeout=60,
-        )
-
-    def calls(self):
-        path = self.temp / "calls"
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-
-    def assert_exit(self, result, code):
-        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-
-    def assert_done(self, result, card="add-out"):
-        self.assert_exit(result, 0)
-        self.assertEqual(self.git("branch", "--show-current"), "main")
-        self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
-        self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertIn("status: done\n", self.read(f".tildone/tasks/{card}.md"))
-
-    def assert_open(self, result, card="add-out"):
-        self.assert_exit(result, 1)
-        self.assertEqual(self.git("rev-parse", "main"), self.base)
-        self.assertEqual(self.git("branch", "--show-current"), f"tdn/{card}")
-        self.assertIn("status: active\n", self.read(f".tildone/tasks/{card}.md"))
-        self.assertFalse((self.repo / ".tildone/receipts").exists())
-        self.assertIn(f"tdn/{card}", result.stderr)
-
-    def assert_refused(self, result, message, calls=0):
-        self.assert_exit(result, 2)
-        self.assertIn(message, result.stderr)
-        self.assertEqual(len(self.calls()), calls)
-        self.assertEqual(self.git("rev-parse", "main"), self.base)
-        self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
-
-    def assert_dies(self, pid_file):
-        pid = int(pid_file.read_text())
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return
-            time.sleep(0.05)
-        os.kill(pid, signal.SIGKILL)
-        self.fail(f"process {pid} is still running")
+from tests.support import CARD, CHECK, WORK, RunTestCase
 
 
 class DeliveryTest(RunTestCase):
@@ -163,32 +31,6 @@ class DeliveryTest(RunTestCase):
     def test_runs_from_a_subdirectory(self):
         (self.repo / "sub").mkdir()
         self.assert_done(self.tdn("Add out", "--check", CHECK, steps=[WORK], cwd=self.repo / "sub"))
-
-    def test_the_end_of_a_failing_checks_output_is_shown_but_not_kept(self):
-        check = "seq 1 12 | sed 's/^/line-/'; test -f out.txt"
-        result = self.tdn(
-            "Add out", "--check", check, "--check", "false", "--attempts", "1", steps=[WORK]
-        )
-        self.assert_exit(result, 1)
-        before, rounds = result.stdout.split("Round 1", 1)
-        shown = "".join(f"    line-{number}\n" for number in range(3, 13))
-        self.assertIn(f"  exit 1: {check}\n{shown}  exit 1: false\n", before)
-        self.assertNotIn("line-2\n", before)
-        self.assertNotIn("line-", rounds.replace(check, ""))  # it passes after the work
-
-        self.git("switch", "-q", "main")
-        (self.temp / "calls").unlink()
-        first = "echo x > a.txt; git add a.txt; git commit -qm 'feat: a'"
-        result = self.tdn("Add out", "--check", check, steps=[first, WORK])
-        self.assert_exit(result, 0)
-        self.assertIn(shown, result.stdout.split("Round 1", 1)[1].split("Round 2", 1)[0])
-        self.assertNotIn("line-", self.read(".tildone/receipts/add-out-2.md").replace(check, ""))
-
-    def test_untracked_files_made_by_a_check_are_not_the_agents(self):
-        check = "echo x >> log.txt; test -f out.txt"
-        result = self.tdn("Add out", "--check", check, steps=[WORK])
-        self.assert_exit(result, 0)
-        self.assertEqual(self.git("status", "--porcelain"), "?? log.txt")
 
     def test_an_edit_to_another_card_is_left_alone(self):
         other = CARD.format(id="other", status="open", deps="")
@@ -216,10 +58,7 @@ class DeliveryTest(RunTestCase):
         self.assertFalse((self.repo / ".tildone/receipts").exists())
 
     def test_a_refused_closing_commit_leaves_the_card_open(self):
-        hook = self.repo / ".git/hooks/pre-commit"
-        hook.parent.mkdir(exist_ok=True)
-        hook.write_text("#!/bin/sh\ntest ! -d .tildone/receipts || { echo refused >&2; exit 1; }\n")
-        hook.chmod(0o755)
+        self.hook("pre-commit", "test ! -d .tildone/receipts || { echo refused >&2; exit 1; }")
         result = self.tdn("Add out", "--check", CHECK, steps=[WORK])
         self.assert_exit(result, 1)
         self.assertIn("refused", result.stderr)
@@ -227,16 +66,66 @@ class DeliveryTest(RunTestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertIn("status: active\n", self.read(".tildone/tasks/add-out.md"))
 
+    def test_a_refused_close_puts_an_earlier_receipt_back(self):
+        self.write(".tildone/tasks/mine.md", CARD.format(id="mine", status="open", deps=""))
+        self.write(".tildone/receipts/mine.md", "earlier\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "docs: open a card again")
+        self.hook("pre-commit", "! grep -q Rounds .tildone/receipts/mine.md")
+        self.assert_exit(self.tdn("mine", steps=[WORK]), 1)
+        self.assertEqual(self.read(".tildone/receipts/mine.md"), "earlier\n")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_a_failed_cleanup_still_says_the_work_was_delivered(self):
-        hook = self.repo / ".git/hooks/post-checkout"
-        hook.parent.mkdir(exist_ok=True)
-        hook.write_text("#!/bin/sh\ntest ! -d .tildone/receipts || { echo refused >&2; exit 1; }\n")
-        hook.chmod(0o755)
+        self.hook("post-checkout", "test ! -d .tildone/receipts || { echo refused >&2; exit 1; }")
         result = self.tdn("Add out", "--check", CHECK, steps=[WORK])
         self.assert_exit(result, 2)
         self.assertIn("Done. main has the work", result.stdout)
         self.assertIn("refused", result.stderr)
         self.assertNotEqual(self.git("rev-parse", "main"), self.base)
+
+
+class ReportingTest(RunTestCase):
+    """What the checks show, and what is kept of it."""
+
+    def test_the_end_of_a_failing_checks_output_is_shown_but_not_kept(self):
+        check = "seq 1 12 | sed 's/^/line-/'; test -f out.txt"
+        result = self.tdn(
+            "Add out", "--check", check, "--check", "false", "--attempts", "1", steps=[WORK]
+        )
+        self.assert_exit(result, 1)
+        before, rounds = result.stdout.split("Round 1", 1)
+        shown = "".join(f"    line-{number}\n" for number in range(3, 13))
+        self.assertIn(f"  exit 1: {check}\n{shown}  exit 1: false\n", before)
+        self.assertNotIn("line-2\n", before)
+        self.assertNotIn("line-", rounds.replace(check, ""))  # it passes after the work
+
+        self.git("switch", "-q", "main")
+        (self.temp / "calls").unlink()
+        first = "echo x > a.txt; git add a.txt; git commit -qm 'feat: a'"
+        result = self.tdn("Add out", "--check", check, steps=[first, WORK])
+        self.assert_exit(result, 0)
+        self.assertIn(shown, result.stdout.split("Round 1", 1)[1].split("Round 2", 1)[0])
+        self.assertNotIn("line-", self.read(".tildone/receipts/add-out-2.md").replace(check, ""))
+
+    def test_checks_that_already_passed_are_called_weak_evidence(self):
+        weak = "every check already passed before any work, so these checks do not show"
+        passes, fails = ("--check", "true"), ("--check", CHECK)
+        for card, options, expected in [("add-out", passes + fails, False), ("add-more", passes, True)]:
+            with self.subTest(card):
+                title = card.replace("-", " ")
+                work = f"{WORK} --allow-empty"
+                result = self.tdn(title, *options, steps=[work])
+                self.assert_done(result, card=card)
+                self.assertEqual(weak in result.stdout, expected)
+                self.assertEqual(weak in self.read(f".tildone/receipts/{card}.md"), expected)
+                (self.temp / "calls").unlink()
+
+    def test_untracked_files_made_by_a_check_are_not_the_agents(self):
+        check = "echo x >> log.txt; test -f out.txt"
+        result = self.tdn("Add out", "--check", check, steps=[WORK])
+        self.assert_exit(result, 0)
+        self.assertEqual(self.git("status", "--porcelain"), "?? log.txt")
 
 
 class JudgingTest(RunTestCase):
@@ -380,20 +269,35 @@ class StoppingTest(RunTestCase):
                 command = self.command(f"Add {int(number)}", "--check", CHECK, steps=[step])
                 process = subprocess.Popen(
                     command, cwd=self.repo, env=self.env,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                 )
-                deadline = time.monotonic() + 20
-                while not pid.exists() and time.monotonic() < deadline:
-                    time.sleep(0.05)
+                self.wait_for(pid.exists, "the agent")
                 process.send_signal(number)
-                self.assertEqual(process.wait(timeout=20), 130)
+                output, _ = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 130)
+                self.assertIn(f"tdn resume add-{int(number)}", output)
                 self.assert_dies(pid)
                 self.git("switch", "-q", "main")
                 (self.temp / "calls").unlink()
 
 
 class StartingTest(RunTestCase):
-    """What may start: preconditions, proposed checks and existing cards."""
+    """What stops a run before it costs anything."""
+
+    def test_a_second_run_in_the_same_working_tree_is_refused(self):
+        go = self.temp / "go"
+        step = f"while [ ! -f {shlex.quote(str(go))} ]; do sleep 0.05; done; {WORK}"
+        command = self.command("Add out", "--check", CHECK, steps=[step])
+        first = subprocess.Popen(command, cwd=self.repo, env=self.env, stdout=subprocess.DEVNULL)
+        self.wait_for(self.calls, "the agent")
+        for verb, args in (("run", ("Add more", "--check", CHECK)), ("resume", ())):
+            with self.subTest(verb):
+                result = self.tdn(*args, steps=[step], verb=verb)
+                self.assert_exit(result, 2)
+                self.assertIn(str(self.repo / ".git/tildone/lock"), result.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        go.touch()
+        self.assertEqual(first.wait(timeout=20), 0)
 
     def test_an_empty_request_is_refused(self):
         self.assert_refused(self.tdn(" ", steps=["true"]), "empty")
@@ -455,6 +359,10 @@ class StartingTest(RunTestCase):
         self.write(".git/info/exclude", ".tildone/receipts/\n")
         self.assert_refused(self.tdn("Add out", "--check", CHECK, steps=[WORK]), "ignore")
 
+
+class IntakeTest(RunTestCase):
+    """Proposed checks, existing cards and new ids."""
+
     def test_a_proposed_check_runs_only_when_accepted(self):
         proof = self.temp / "ran"
         check = f"touch {shlex.quote(str(proof))}; test -f out.txt"
@@ -511,7 +419,7 @@ class StartingTest(RunTestCase):
         for name, text in cards.items():
             self.write(f".tildone/tasks/{name}.md", text)
         for name, message in {
-            "active": "status", "waiting": "active", "orphan": "nowhere", "misnamed": "id"
+            "active": "tdn resume active", "waiting": "active", "orphan": "nowhere", "misnamed": "id"
         }.items():
             with self.subTest(name):
                 self.assert_refused(self.tdn(name, steps=[WORK]), message)

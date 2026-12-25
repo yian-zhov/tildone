@@ -1,0 +1,91 @@
+"""What tdn must remember to continue a task. It lives in the Git directory, so it never enters history."""
+import contextlib
+import fcntl
+import json
+import os
+import pathlib
+from dataclasses import dataclass
+
+from tildone import card, git, process
+from tildone.errors import CannotStart
+
+
+class StateError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Task:
+    card: card.Card
+    target: str
+    base: str
+    private: bool
+    before: tuple  # one process.Result for each check, from before any work
+    known: frozenset  # git.status() entries that are not the agent's
+    sessions: tuple = ()
+    rounds: int = 0
+
+    @property
+    def branch(self):
+        return f"tdn/{self.card.id}"
+
+
+def directory():
+    return pathlib.Path(git.run("rev-parse", "--absolute-git-dir")) / "tildone"
+
+
+def path(card_id):
+    return directory() / f"{card_id}.json"
+
+
+def saved_ids():
+    return sorted(source.stem for source in directory().glob("*.json"))
+
+
+def save(task):
+    fields = {
+        **vars(task),
+        "card": card.render(task.card),
+        "before": [{"outcome": result.outcome, "seconds": result.seconds} for result in task.before],
+        "known": sorted(task.known),
+    }
+    target = path(task.card.id)
+    draft = target.with_suffix(".tmp")
+    draft.write_text(json.dumps(fields, indent=2), encoding="utf-8")
+    os.replace(draft, target)
+    return task
+
+
+def load(card_id):
+    source = path(card_id)
+    try:
+        fields = json.loads(source.read_text(encoding="utf-8"))
+        return Task(**{
+            **fields,
+            "card": card.parse(fields["card"]),
+            "before": tuple(process.Result(stdout="", stderr="", **result) for result in fields["before"]),
+            "known": frozenset(fields["known"]),
+            "sessions": tuple(fields["sessions"]),
+        })
+    except (OSError, ValueError, TypeError, KeyError, card.CardError) as error:
+        raise StateError(f"cannot read the saved state {source}: {error!r}") from error
+
+
+def delete(task):
+    path(task.card.id).unlink()
+
+
+@contextlib.contextmanager
+def lock():
+    """Hold the working tree. The agent inherits the lock, so it stays held if only tdn is killed."""
+    source = directory() / "lock"
+    source.parent.mkdir(exist_ok=True)
+    with open(source, "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CannotStart(
+                "another tdn, or an agent it started, is still working in this directory; "
+                f"`lsof {source}` shows which process"
+            )
+        yield handle.fileno()

@@ -77,6 +77,7 @@ agent does the work, but its own word is never the evidence.
 1. **Intake:** create or read the card. Ask only when the answer changes the result.
 2. **Plan:** settle the checks behind `done_when`. The user gives them, or the agent proposes them and the
    user accepts them. Run them once before any work, so the receipt shows what the change made pass.
+   If they all pass already, say so: they cannot show that the task was done.
 3. **Build:** the agent makes and commits the change on the task's own branch.
 4. **Verify:** run the checks on the committed work. Failures go back to the agent, up to a fixed number of
    attempts.
@@ -86,10 +87,21 @@ The first version delivers directly to the branch the user chose. Pull request d
 
 ## Resume
 
+`tdn resume` does not trust what the last run said. It judges the repository as it is now, and starts the
+agent only if something is still missing.
+
 1. Find the interrupted task. If more than one fits, ask; never pick the most recent by default.
-2. Check the real state: commits, uncommitted changes, branches and running processes.
-3. Treat earlier errors as clues, not facts. Retry the interrupted step once.
-4. Continue from the first step that has no evidence of completion.
+2. Refuse while the earlier run, or an agent it started, is still working in the same directory.
+3. Check the real state: the branch, its commits, uncommitted changes and the target branch.
+4. Run the checks. If everything passes, close the task without starting the agent.
+5. Otherwise start a new agent session with the task and the problems found now. Earlier errors are clues,
+   not facts, so they are not passed on.
+
+If the target branch moved, the user merges it into the task branch and resumes. The checks then run on the
+merged work.
+
+What a run needs to continue (target, base commit, results before the work, session ids) is kept inside the
+Git directory. It never enters history, so a run can be resumed only in the directory where it started.
 
 ## Rules
 
@@ -134,6 +146,7 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 | Cards live in the repository and can be kept private | work can move between people and machines |
 | Grouping is optional | one person with one task should not pay for a team's process |
 | The first version is run, resume, a few rules and the evaluation | the smallest set that shows the whole idea |
+| Resume checks first and uses a new agent session | the old session may be missing, or wrong about the state |
 | `tdn` starts the agent and runs the checks | the party that did the work should not also judge it |
 
 ## Open questions

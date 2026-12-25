@@ -45,6 +45,12 @@ Rules:
 
 The commands are run again after you finish. Only their results count.
 """
+CONTINUE = """
+An earlier run of this task was interrupted, so the branch may already hold part of the work. Look at
+`git log`, `git diff` and `git status` first. These problems were found just now:
+
+{problems}
+"""
 AGAIN = """The task is not done yet. These problems were found after your last turn:
 
 {problems}
@@ -57,9 +63,23 @@ class AgentError(Exception):
     pass
 
 
-def propose(request, timeout):
+def first_prompt(card):
+    checks = "\n".join(f"- {check}" for check in card.done_when)
+    return WORK.format(body=card.body or card.title, checks=checks)
+
+
+def continue_prompt(card, problems):
+    return first_prompt(card) + CONTINUE.format(problems="\n\n".join(problems))
+
+
+def again(problems):
+    return AGAIN.format(problems="\n\n".join(problems))
+
+
+def propose(request, timeout, lock):
     schema = json.dumps(CHECKS_SCHEMA)
-    reply = call(PROPOSE + request, ["--tools", "Read,Glob,Grep", "--json-schema", schema], timeout)
+    options = ["--tools", "Read,Glob,Grep", "--json-schema", schema]
+    reply = call(PROPOSE + request, options, timeout, lock)
     output = reply.get("structured_output")
     checks = output.get("checks") if isinstance(output, dict) else None
     # The user approves what the terminal shows, so nothing in a command may be invisible.
@@ -68,19 +88,19 @@ def propose(request, timeout):
     return tuple(check.strip() for check in checks)
 
 
-def work(prompt, session, first, checks, timeout):
+def work(prompt, session, first, checks, timeout, lock):
     allow = ["Bash(git add *)", "Bash(git commit *)", *(f"Bash({check})" for check in checks)]
     options = [
         "--session-id" if first else "--resume", session,
         "--permission-mode", "acceptEdits",
         "--settings", json.dumps({"permissions": {"allow": allow}}),
     ]
-    call(prompt, options, timeout)
+    call(prompt, options, timeout, lock)
 
 
-def call(prompt, options, timeout):
+def call(prompt, options, timeout, lock):
     command = ["claude", "-p", "--output-format", "json", *options]
-    result = process.run(command, timeout, stdin=prompt)
+    result = process.run(command, timeout, stdin=prompt, keep=(lock,))
     output = f"{result.stdout}\n{result.stderr}".strip()
     try:
         reply = json.loads(result.stdout)

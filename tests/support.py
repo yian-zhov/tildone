@@ -1,0 +1,172 @@
+"""A temporary repository and a scripted agent, shared by the tests that run tdn."""
+import fcntl
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# Stands in for `claude`. Call N runs steps[N] as a shell script in the working directory. Whatever the
+# script prints replaces the normal JSON result, and its exit code becomes the agent's.
+FAKE_CLAUDE = """#!{python}
+import json, os, pathlib, subprocess, sys
+state = pathlib.Path(os.environ["FAKE_STATE"])
+calls = state / "calls"
+number = len(calls.read_text().splitlines()) if calls.exists() else 0
+with calls.open("a") as log:
+    log.write(json.dumps({{"args": sys.argv[1:], "prompt": sys.stdin.read()}}) + "\\n")
+steps = json.loads((state / "steps").read_text())
+if number >= len(steps):
+    sys.exit("fake claude: unexpected call")
+step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=True)
+print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
+sys.exit(step.returncode)
+"""
+WORK = "echo hello > out.txt; git add out.txt; git commit -qm 'feat: add out'"
+CHECK = "test -f out.txt"
+# In an agent step or a Git hook, tdn is the grandparent of the shell.
+KILL_TDN = "kill -9 $(ps -o ppid= -p $PPID)"
+CARD = """---
+id: {id}
+title: Add out
+status: {status}
+deps:{deps}
+done_when:
+- test -f out.txt
+---
+
+Add out, please.
+"""
+
+
+class RunTestCase(unittest.TestCase):
+    """Every test has its own repository, so the classes can run in separate processes."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = pathlib.Path(temp.name).resolve()
+        self.repo, self.bin = self.temp / "repo", self.temp / "bin"
+        self.repo.mkdir()
+        self.bin.mkdir()
+        claude = self.bin / "claude"
+        claude.write_text(FAKE_CLAUDE.format(python=sys.executable))
+        claude.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(ROOT),
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "FAKE_STATE": str(self.temp),
+        }
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.com")
+        self.write("README", "start\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "chore: start")
+        self.base = self.git("rev-parse", "main")
+
+    def git(self, *args):
+        result = subprocess.run(
+            ["git", *args], cwd=self.repo, env=self.env, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def read(self, name):
+        return (self.repo / name).read_text(encoding="utf-8")
+
+    def command(self, *args, steps=(), verb="run"):
+        (self.temp / "steps").write_text(json.dumps(steps))
+        return [sys.executable, "-m", "tildone", verb, *args]
+
+    def tdn(self, *args, steps=(), stdin="", cwd=None, verb="run"):
+        return subprocess.run(
+            self.command(*args, steps=steps, verb=verb), cwd=cwd or self.repo, env=self.env,
+            input=stdin, capture_output=True, text=True, timeout=60,
+        )
+
+    def resume(self, *args, steps=()):
+        """Resume with agent steps that follow the calls already made."""
+        return self.tdn(*args, steps=["exit 99"] * len(self.calls()) + list(steps), verb="resume")
+
+    def hook(self, name, script):
+        path = self.repo / ".git/hooks" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+        return path
+
+    def wait_for(self, condition, what):
+        deadline = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, f"timed out waiting for {what}")
+            time.sleep(0.05)
+
+    def unlocked(self):
+        with open(self.repo / ".git/tildone/lock") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+    def states(self):
+        return sorted(path.name for path in (self.repo / ".git/tildone").glob("*.json"))
+
+    def calls(self):
+        path = self.temp / "calls"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def assert_exit(self, result, code):
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
+    def assert_done(self, result, card="add-out"):
+        self.assert_exit(result, 0)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertIn("status: done\n", self.read(f".tildone/tasks/{card}.md"))
+        self.assertNotIn(f"{card}.json", self.states())
+
+    def assert_open(self, result, card="add-out"):
+        self.assert_exit(result, 1)
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+        self.assertEqual(self.git("branch", "--show-current"), f"tdn/{card}")
+        self.assertIn("status: active\n", self.read(f".tildone/tasks/{card}.md"))
+        self.assertFalse((self.repo / ".tildone/receipts").exists())
+        self.assertIn(f"tdn/{card}", result.stderr)
+        self.assertIn(f"tdn resume {card}", result.stderr)
+
+    def assert_refused(self, result, message, calls=0):
+        self.assert_exit(result, 2)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(len(self.calls()), calls)
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+        self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
+
+    def assert_dies(self, pid_file):
+        pid = int(pid_file.read_text())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        os.kill(pid, signal.SIGKILL)
+        self.fail(f"process {pid} is still running")

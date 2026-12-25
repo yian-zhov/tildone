@@ -19,8 +19,11 @@ class Result:
         return self.outcome == "exit 0"
 
 
-def run(command, timeout, stdin="", merge=False):
-    """Run an argument list, or a string as a shell command. Nothing it started outlives this call."""
+def run(command, timeout, stdin="", merge=False, keep=()):
+    """Run an argument list, or a string as a shell command. Nothing it started outlives this call.
+
+    The command inherits the file descriptors in `keep`.
+    """
     # Files, not pipes: a background child that keeps a pipe open would block the reader.
     with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as out, \
             tempfile.TemporaryFile() as err:
@@ -34,6 +37,7 @@ def run(command, timeout, stdin="", merge=False):
             stdout=out,
             stderr=subprocess.STDOUT if merge else err,
             start_new_session=True,
+            pass_fds=keep,
         )
         try:
             outcome = f"exit {child.wait(timeout)}"
