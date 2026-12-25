@@ -14,4 +14,4 @@ requires-python = ">=3.9"
 tdn = "tildone.cli:main"
 
 [tool.setuptools]
-packages = ["tildone"]
+packages = ["tildone", "tildone.rules"]

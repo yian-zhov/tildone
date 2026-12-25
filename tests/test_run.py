@@ -6,7 +6,7 @@ import signal
 import subprocess
 import unittest
 
-from tests.support import CARD, CHECK, WORK, RunTestCase
+from tests.support import CARD, CHECK, ROOT, WORK, RunTestCase
 
 
 class DeliveryTest(RunTestCase):
@@ -20,7 +20,7 @@ class DeliveryTest(RunTestCase):
         verified = self.git("rev-parse", "main~1")
         (call,) = self.calls()
         session = call["args"][call["args"].index("--session-id") + 1]
-        outcomes = ("before: exit 1", "after: exit 0", "- out.txt")
+        outcomes = ("before: exit 1", "after: exit 0", "- out.txt", "- Rules: unbounded-wait\n")
         for text in (self.base, verified, session, CHECK, *outcomes):
             self.assertIn(text, receipt)
         self.assertIn("Add out", call["prompt"])
@@ -211,6 +211,36 @@ class JudgingTest(RunTestCase):
         result = self.tdn("Add out", "--check", check, "--attempts", "1", steps=[WORK])
         self.assert_open(result)
         self.assertIn("moved HEAD", result.stderr)
+
+
+class RulesTest(RunTestCase):
+    """The agent works under TilDone's rules, in every round."""
+
+    def test_the_agents_settings_block_an_unbounded_wait(self):
+        self.tdn("Add out", "--check", CHECK, "--attempts", "2", steps=["true"] * 2)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            settings = json.loads(call["args"][call["args"].index("--settings") + 1])
+            (entry,) = settings["hooks"]["PreToolUse"]
+            (hook,) = entry["hooks"]
+            self.assertEqual((entry["matcher"], hook["type"]), ("Bash", "command"))
+            for command, denied in (("while true; do sleep 1; done", True), ("sleep 1", False)):
+                result = subprocess.run(
+                    hook["command"], shell=True, cwd=self.repo, env=self.env, text=True,
+                    input=json.dumps({"tool_input": {"command": command}}), capture_output=True,
+                )
+                self.assert_exit(result, 0)
+                self.assertEqual('"permissionDecision": "deny"' in result.stdout, denied)
+
+    def test_the_hook_runs_from_a_path_with_spaces(self):
+        copy = self.temp / "a copy's place"
+        shutil.copytree(ROOT / "tildone", copy / "tildone")
+        self.env["PYTHONPATH"] = str(copy)
+        self.test_the_agents_settings_block_an_unbounded_wait()
+        settings = json.loads(self.calls()[0]["args"][-1])
+        command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertEqual(shlex.split(command)[-1], str(copy / "tildone/hook.py"))
 
 
 class StoppingTest(RunTestCase):

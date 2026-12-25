@@ -4,7 +4,7 @@
 
 > Status: early. `tdn run` and `tdn resume` work; `tdn init` is planned. The tests use a scripted stand-in for
 > the agent. With the real Claude Code, `tdn run` has finished one small task, and `tdn resume` has finished two
-> small tasks whose run was killed.
+> small tasks whose run was killed. The enforced rule has not been tried with the real Claude Code yet.
 > [docs/design.md](docs/design.md) describes the whole first version.
 
 Coding agents are good at starting work. They are less reliable at finishing it: they stop early, lose
@@ -14,8 +14,8 @@ part between "started" and "done".
 - **Carry a task through.** One card holds the request and the checks that decide when it is done.
 - **Prove it.** A task closes with a receipt: what ran, on which commit, and what the result was.
 - **Resume from facts.** After an interruption, judge the real state of the work before continuing.
-- **Enforce what can be enforced (planned).** Rules a machine can judge are hooks, not reminders in a
-  prompt.
+- **Enforce what can be enforced.** Rules a machine can judge are hooks, not reminders in a prompt. One rule
+  works so far: it blocks shell wait loops that have no upper bound. See [docs/rules.md](docs/rules.md).
 
 ## Install
 
@@ -53,6 +53,11 @@ rounds and time.
 **It runs with your permissions.** `tdn` starts Claude Code with file edits, `git add`, `git commit` and your
 checks allowed in advance, on top of your own Claude Code settings. The checks you give or accept are
 ordinary shell commands. There is no sandbox, and Claude Code usage is billed as usual.
+
+**One rule is enforced.** While the agent works on a task, a hook blocks Bash commands that wait in a loop with
+no upper bound, and tells the agent how to add one. `tdn` passes the hook to that session only and does not
+change your settings files. [docs/rules.md](docs/rules.md) says what the rule blocks, what it misses and how
+often it was wrong.
 
 **If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with
 1 and prints what failed. Your branch is unchanged, the card stays `active`, and the work stays on the task

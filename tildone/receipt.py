@@ -1,6 +1,8 @@
 """The receipt: what was checked, on which commit, and what the result was."""
 import pathlib
 
+from tildone.rules import RULES
+
 RECEIPTS = pathlib.Path(".tildone/receipts")
 WEAK = (
     "every check already passed before any work, so these checks do not show that the task was done"
@@ -25,6 +27,7 @@ def render(task, verified, after, finished, changed):
         f"- Verified commit: {verified}",
         f"- Agent sessions: {', '.join(task.sessions) or 'none'}",
         f"- Rounds: {task.rounds}",
+        f"- Rules: {', '.join(RULES)}",
         f"- Finished: {finished:%Y-%m-%dT%H:%M:%SZ}",
         "",
         "## Checks",

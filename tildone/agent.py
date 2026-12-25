@@ -1,5 +1,8 @@
 """Start Claude Code and read its answer. Nothing it says counts as evidence."""
 import json
+import pathlib
+import shlex
+import sys
 
 from tildone import process
 
@@ -17,6 +20,7 @@ CHECKS_SCHEMA = {
     },
     "required": ["checks"],
 }
+HOOK = pathlib.Path(__file__).resolve().with_name("hook.py")
 PROPOSE = """Propose the shell commands that decide whether the task below is done.
 
 Read the repository to see how it is built and tested. Each command is one line, runs from the repository
@@ -90,10 +94,16 @@ def propose(request, timeout, lock):
 
 def work(prompt, session, first, checks, timeout, lock):
     allow = ["Bash(git add *)", "Bash(git commit *)", *(f"Bash({check})" for check in checks)]
+    # By path and with -I, not -m: the working directory is the user's, and may hold modules of the same name.
+    hook = {"type": "command", "command": shlex.join([sys.executable, "-I", str(HOOK)])}
+    settings = {
+        "permissions": {"allow": allow},
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]},
+    }
     options = [
         "--session-id" if first else "--resume", session,
         "--permission-mode", "acceptEdits",
-        "--settings", json.dumps({"permissions": {"allow": allow}}),
+        "--settings", json.dumps(settings),
     ]
     call(prompt, options, timeout, lock)
 
