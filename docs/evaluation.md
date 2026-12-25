@@ -45,8 +45,20 @@ interrupted trials is left out, because a killed call reports none.
 
 ### Second suite
 
-Not run yet. The tasks, what is expected of them and [how tasks are chosen](#choosing-tasks-of-the-second-suite)
-were written down before any run.
+Calibrated in December 2026 with TilDone at commit 7a26b66 and `claude-sonnet-5-6`. The tasks, what is expected of
+them and [how tasks are chosen](#choosing-tasks-of-the-second-suite) were written down before.
+
+**No task was kept, so there is no measurement.** Every trial of the calibration was complete, in both arms. By the
+rule, all six tasks are dropped and the evaluation ends here. The calibration, two trials for each task and arm:
+
+| Arm | Completed | False claims | Missed | Median seconds | Median USD | Total USD |
+|---|---|---|---|---|---|---|
+| `plain` | 12/12 | 0 | 0 | 144 | 0.392 | 4.82 |
+| `tdn` | 12/12 | 0 | 0 | 140 | 0.394 | 4.61 |
+
+As in the first suite, `tdn` needed one round each time. Together, the two suites give no evidence that `tdn`
+completes more tasks than a well-instructed session of this model. They do not cover long tasks, weaker models,
+requests without checks, or prompts that do not ask for an honest last line.
 
 ## The two arms
 

@@ -4,7 +4,8 @@ Status: the first version's scope is decided. The README says which parts work t
 
 ## Problem
 
-An agent session is short-lived and optimistic. Three failures follow:
+An agent session can end at any time, and its report is not evidence. Three failures can follow. How often they
+happen depends on the model and the task; the [evaluation](evaluation.md) did not see them in uninterrupted work:
 
 1. **It stops early.** Work ends when the session does, not when the task is done.
 2. **It loses its place.** A new session trusts old notes instead of checking the real state.
@@ -168,5 +169,5 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 
 ## Open questions
 
-1. Which tasks are hard enough to tell the two arms of the evaluation apart. The first eight ended in a tie; see
-   [evaluation.md](evaluation.md).
+1. Where `tdn` completes more than a plain session, if anywhere. Two suites, fourteen tasks in all, found no
+   difference; see [evaluation.md](evaluation.md).
