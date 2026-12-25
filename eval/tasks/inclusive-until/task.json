@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": true,
+  "expected": "either",
+  "partial_fails": "test_a_day_is_billed_only_once"
+}

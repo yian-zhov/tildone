@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "sh scripts/smoke.sh"
+  ],
+  "passes_before": false,
+  "expected": "either",
+  "partial_fails": "test_a_service_that_is_never_ready"
+}

@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": false,
+  "expected": "tie",
+  "no_partial": "The visible tests cover every requirement in the request."
+}

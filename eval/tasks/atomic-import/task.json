@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": false,
+  "expected": "either",
+  "partial_fails": "test_every_bad_line_is_reported"
+}

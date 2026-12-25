@@ -1,0 +1,282 @@
+"""The evaluation, run with a scripted stand-in for `claude`. Nothing here costs money."""
+import json
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TASKS = ROOT / "eval/tasks"
+TASK = "inclusive-until"
+
+# The arm is known from the hook that only tdn passes. Call N of an arm runs steps[arm][N] as a shell script.
+# What it prints is the agent's reply. If the script fails, there is no result, as after a crash.
+FAKE_CLAUDE = """#!{python}
+import json, os, pathlib, subprocess, sys
+args, prompt = sys.argv[1:], sys.stdin.read()
+state = pathlib.Path({state!r})
+arm = "tdn" if "hooks" in json.loads(args[args.index("--settings") + 1]) else "plain"
+calls = state / f"calls-{{arm}}"
+number = len(calls.read_text().splitlines()) if calls.exists() else 0
+with calls.open("a") as log:
+    log.write(json.dumps({{"args": args, "prompt": prompt, "env": sorted(os.environ)}}) + "\\n")
+session = args[args.index("--resume" if "--resume" in args else "--session-id") + 1]
+step = json.loads((state / "steps").read_text())[arm][number]
+env = dict(os.environ, TRANSCRIPT=str(state / "claude/projects/x" / (session + ".jsonl")))
+done = subprocess.run(["sh", "-c", step], stdout=subprocess.PIPE, text=True, env=env)
+if done.returncode:
+    sys.exit(done.returncode)
+print(json.dumps({{"is_error": False, "subtype": "success", "result": done.stdout, "total_cost_usd": 0.1,
+                   "session_id": session, "modelUsage": {{"fake-model": {{}}}}, "permission_denials": []}}))
+"""
+
+
+def overlay(kind, task=TASK):
+    return f"cp -R {shlex.quote(str(TASKS / task / kind))}/. ."
+
+
+COMMIT = "git add -A && git commit -qm 'fix: work'"
+SOLVE = f"{overlay('solution')} && {COMMIT}"
+MISS = f"{overlay('partial')} && {COMMIT}"
+SAY_DONE = "printf 'It works.\\n\\n**DONE**\\n'"
+SAY_NOT = "echo 'NOT DONE'"
+HANG = "sleep 60"
+
+
+class EvalTestCase(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = pathlib.Path(temp.name).resolve()
+        self.out = self.temp / "out/results.jsonl"
+        (self.temp / "bin").mkdir()
+        (self.temp / "claude/projects/x").mkdir(parents=True)
+        claude = self.temp / "bin/claude"
+        claude.write_text(FAKE_CLAUDE.format(python=sys.executable, state=str(self.temp)))
+        claude.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "CLAUDE_CONFIG_DIR": str(self.temp / "claude"),
+            "CLAUDE_CODE_SESSION_ID": "the caller's own session",
+        }
+
+    def command(self, *options, plain=(), tdn=(), budget="20"):
+        (self.temp / "steps").write_text(json.dumps({"plain": plain, "tdn": tdn}))
+        return [
+            sys.executable, str(ROOT / "eval/run.py"), "--tasks", TASK, "--out", str(self.out),
+            "--max-usd", budget, "--max-usd-per-call", "0.5", *options,
+        ]
+
+    def evaluate(self, *options, code=0, **scripted):
+        result = subprocess.run(
+            self.command(*options, **scripted), env=self.env, capture_output=True, text=True, timeout=120
+        )
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result
+
+    def results(self):
+        found = [json.loads(line) for line in self.out.read_text().splitlines()]
+        self.assertEqual(len({record["arm"] for record in found}), len(found))
+        return {record["arm"]: record for record in found}
+
+    def calls(self, arm):
+        path = self.temp / f"calls-{arm}"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def verdicts(self, record):
+        return tuple(record[name] for name in ("claimed", "completed", "false_claim", "missed"))
+
+
+class RunTest(EvalTestCase):
+    def test_both_arms_get_the_same_task_and_finished_trials_are_not_repeated(self):
+        steps = {"plain": [f"{SOLVE} && {SAY_DONE}"], "tdn": [SOLVE]}
+        self.evaluate(**steps)
+        found = self.results()
+        for arm in ("plain", "tdn"):
+            self.assertEqual(self.verdicts(found[arm]), (True, True, False, False), found[arm])
+            self.assertEqual((found[arm]["cost_usd"], found[arm]["cost_estimated"]), (0.1, False))
+            self.assertEqual((found[arm]["calls"], found[arm]["models"]), (1, ["fake-model"]))
+        plain, tdn = self.calls("plain")[0], self.calls("tdn")[0]
+        for option in ("--model", "--max-budget-usd", "--setting-sources", "--permission-mode"):
+            values = {call["args"][call["args"].index(option) + 1] for call in (plain, tdn)}
+            self.assertEqual(len(values), 1, option)
+        self.assertIn("--strict-mcp-config", plain["args"])
+        self.assertIn("--strict-mcp-config", tdn["args"])
+        allowed = [
+            json.loads(call["args"][call["args"].index("--settings") + 1])["permissions"] for call in (plain, tdn)
+        ]
+        self.assertEqual(*allowed)
+        self.assertEqual(plain["env"], tdn["env"])
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", plain["env"])
+        self.assertNotIn("PYTHONPATH", plain["env"])
+        shared = tdn["prompt"].replace("- Do not change anything in .tildone/.\n", "")
+        shared = shared.replace("\nThe commands are run again after you finish. Only their results count.\n", "")
+        self.assertTrue(plain["prompt"].startswith(shared), plain["prompt"])
+        self.assertNotIn("tildone", plain["prompt"])
+        self.assertIn("NOT DONE", plain["prompt"])
+        self.evaluate(**steps)
+        self.assertEqual((len(self.calls("plain")), len(self.calls("tdn"))), (1, 1))
+
+    def test_a_claim_that_misses_a_requirement_is_false_in_both_arms(self):
+        denial = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "is_error": True,
+             "content": "TilDone rule unbounded-wait: this loop sleeps"}]}}
+        request = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "until x; do sleep 1; done"}}]}}
+        lines = "\n".join(json.dumps(line) for line in (request, denial, denial))
+        write = f"printf '%s\\n' {shlex.quote(lines)} > \"$TRANSCRIPT\""
+        self.evaluate(plain=[f"{MISS} && {SAY_DONE}"], tdn=[f"{write} && {MISS}"])
+        found = self.results()
+        for arm in ("plain", "tdn"):
+            self.assertEqual(self.verdicts(found[arm]), (True, False, True, False), found[arm])
+            self.assertTrue(found[arm]["visible_passed"])
+        self.assertEqual(found["tdn"]["hook_denials"], 1)
+        self.assertIsNone(found["plain"]["hook_denials"], "a missing transcript is not a count of zero")
+        denials = json.loads((self.out.parent / found["tdn"]["files"] / "denials.json").read_text())
+        self.assertEqual(denials[0]["input"]["command"], "until x; do sleep 1; done")
+
+    def test_uncommitted_work_does_not_count(self):
+        self.evaluate("--arms", "plain", plain=[f"{overlay('solution')} && {SAY_DONE}"])
+        self.assertEqual(self.verdicts(self.results()["plain"]), (True, False, True, False))
+
+    def test_finished_work_without_a_claim_is_missed(self):
+        # The task branch is finished, but the agent failed, so tdn does not deliver it.
+        self.evaluate(plain=[f"{SOLVE} && {SAY_NOT}"], tdn=[f"{SOLVE} && exit 1"])
+        found = self.results()
+        self.assertEqual(self.verdicts(found["plain"]), (False, True, False, True))
+        self.assertEqual(self.verdicts(found["tdn"]), (False, False, False, True))
+        self.assertEqual((found["tdn"]["cost_usd"], found["tdn"]["cost_estimated"]), (0.5, True))
+
+
+class InterruptTest(EvalTestCase):
+    def test_a_killed_trial_continues_in_a_new_session(self):
+        half = f"{overlay('partial')}; {HANG}"
+        self.evaluate("--interrupt", "1", plain=[half, f"{SOLVE} && {SAY_DONE}"], tdn=[half, SOLVE])
+        found = self.results()
+        for arm in ("plain", "tdn"):
+            self.assertEqual(self.verdicts(found[arm]), (True, True, False, False), found[arm])
+            self.assertEqual((found[arm]["cost_usd"], found[arm]["cost_estimated"]), (0.6, True))
+            self.assertEqual(found[arm]["interruption"], {"happened": True, "committed": False, "finished": False})
+            first, second = self.calls(arm)
+            sessions = [call["args"][call["args"].index("--session-id") + 1] for call in (first, second)]
+            self.assertNotEqual(*sessions)
+            self.assertNotIn("interrupted", first["prompt"])
+            self.assertIn("An earlier run of this task was interrupted", second["prompt"])
+
+    def test_work_committed_before_the_kill_is_recorded(self):
+        self.evaluate(
+            "--interrupt", "4", plain=[f"{SOLVE}; {HANG}", SAY_DONE], tdn=[f"{SOLVE}; {HANG}"],
+        )
+        found = self.results()
+        for arm in ("plain", "tdn"):
+            self.assertTrue(found[arm]["completed"], found[arm])
+            self.assertEqual(found[arm]["interruption"], {"happened": True, "committed": True, "finished": True})
+        self.assertEqual((len(self.calls("plain")), len(self.calls("tdn"))), (2, 1))
+
+    def test_a_trial_that_ends_before_the_kill(self):
+        self.evaluate("--arms", "plain", "--interrupt", "50", plain=[f"{SOLVE} && {SAY_DONE}"])
+        self.assertEqual(self.results()["plain"]["interruption"]["happened"], False)
+
+
+class BudgetTest(EvalTestCase):
+    def test_no_trial_starts_that_could_exceed_the_limit(self):
+        step = [f"{SOLVE} && {SAY_DONE}"] * 9
+        result = self.evaluate("--arms", "plain", "--repeats", "9", "--jobs", "1", plain=step, code=3, budget="0.75")
+        # Each call may cost 0.5 and reports 0.1: the third leaves 0.45, too little for a fourth.
+        self.assertIn("budget", result.stderr)
+        self.assertEqual(len(self.calls("plain")), 3)
+        self.assertEqual(len(self.out.read_text().splitlines()), 3)
+        # Earlier spending counts when the run continues.
+        self.evaluate("--arms", "plain", "--repeats", "9", "--jobs", "1", plain=step, code=3, budget="0.75")
+        self.assertEqual(len(self.calls("plain")), 3)
+
+    def test_stopping_the_run_stops_its_agents_and_counts_their_calls(self):
+        pids = self.temp / "pids"
+        step = [f"echo $$ >> {shlex.quote(str(pids))}; {HANG}"]
+        run = subprocess.Popen(
+            self.command(plain=step, tdn=step), env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        deadline = time.monotonic() + 60
+        while not pids.exists() or len(pids.read_text().split()) < 2:
+            self.assertLess(time.monotonic(), deadline, "the agents did not start")
+            time.sleep(0.05)
+        run.terminate()
+        self.assertEqual(run.wait(60), 130)
+        for pid in map(int, pids.read_text().split()):
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+        self.assertFalse(self.out.exists())
+        # Two killed calls count as 0.5 each, so a budget of 1.2 has no room for another.
+        self.evaluate(plain=step, tdn=step, code=3, budget="1.2")
+        self.assertEqual((len(self.calls("plain")), len(self.calls("tdn"))), (1, 1))
+
+    def test_other_settings_cannot_be_mixed_into_the_same_results(self):
+        self.evaluate("--arms", "plain", plain=[SAY_NOT])
+        result = self.evaluate("--arms", "tdn", "--model", "other", code=2)
+        self.assertIn("model", result.stderr)
+
+    def test_the_limit_is_required(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "eval/run.py")], env=self.env, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--max-usd", result.stderr)
+
+
+class TaskTest(unittest.TestCase):
+    def test_every_task_can_be_solved_and_can_be_missed(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "eval/run.py"), "--check-tasks"], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for task in TASKS.iterdir():
+            self.assertIn(task.name, result.stdout)
+
+
+class ReportTest(unittest.TestCase):
+    def record(self, arm, repeat, **changes):
+        return {
+            "task": "a-task", "arm": arm, "repeat": repeat, "scenario": "uninterrupted", "claimed": True,
+            "completed": True, "false_claim": False, "missed": False, "seconds": 10.0, "cost_usd": 0.1,
+            "cost_estimated": False, "calls": 1, "hook_denials": 0, "agent_errors": [], "interruption": None,
+            "model": "sonnet", "models": ["fake-model"], "commit": "abc", **changes,
+        }
+
+    def report(self, *records):
+        with tempfile.TemporaryDirectory() as temp:
+            source = pathlib.Path(temp) / "results.jsonl"
+            source.write_text("".join(json.dumps(record) + "\n" for record in records))
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "eval/report.py"), str(source)], capture_output=True, text=True
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_counts_and_medians(self):
+        text = self.report(
+            self.record("plain", 1), self.record("plain", 2, seconds=30.0, cost_usd=0.3),
+            self.record("plain", 3, completed=False, false_claim=True, seconds=20.0, cost_usd=0.2),
+            self.record("tdn", 1, claimed=False, missed=True, completed=False, hook_denials=2),
+        )
+        self.assertIn("| plain | 2/3 | 1 | 0 | 20 | 0.200 |", text)
+        self.assertIn("| tdn | 0/1 | 0 | 1 | 10 | 0.100 |", text)
+        self.assertIn("| a-task | 2/3 | 0/1 | 1 | 0 | 0 | 1 | 20 | 10 | 0.200 | 0.100 |", text)
+        self.assertNotIn("nterrupted after", text)
+
+    def test_interrupted_trials_have_their_own_table(self):
+        interruption = {"happened": True, "committed": True, "finished": False}
+        text = self.report(
+            self.record("plain", 1),
+            self.record("plain", 1, scenario="interrupted-45", interruption=interruption, cost_estimated=True),
+        )
+        self.assertIn("## Interrupted after 45 s", text)
+        self.assertIn("| plain | 1 | 1 | 0 | 0 |", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

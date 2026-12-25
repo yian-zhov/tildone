@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "python3 -m unittest discover -s tests"
+  ],
+  "passes_before": true,
+  "expected": "either",
+  "partial_fails": "test_the_tests_catch_each_broken_version"
+}
