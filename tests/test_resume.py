@@ -157,11 +157,15 @@ class KilledStepTest(ResumeTestCase):
     def test_after_the_closing_commit(self):
         self.killed_by_hook("post-commit", "git log -1 --format=%s | grep -q '^chore: close'")
         self.assertEqual(self.git("rev-parse", "main"), self.base)
-        before = self.read(".tildone/receipts/add-out.md")
+        verified = self.git("rev-parse", "tdn/add-out^")
+        self.write(".tildone/receipts/add-out.md", "stale\n")
+        self.git("commit", "-qa", "--amend", "--no-edit")
         self.last = self.resume()
         self.assertIn(f"exit 0: {CHECK}", self.last.stdout)
         self.assert_closed_once()
-        self.assertNotEqual(self.read(".tildone/receipts/add-out.md"), before)
+        receipt = self.read(".tildone/receipts/add-out.md")
+        self.assertNotIn("stale", receipt)
+        self.assertIn(f"Verified commit: {verified}\n", receipt)
 
     def test_after_the_delivery(self):
         self.killed_by_hook(
