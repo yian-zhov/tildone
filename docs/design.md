@@ -168,4 +168,5 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 
 ## Open questions
 
-1. Which tasks form the first evaluation set.
+1. Which tasks are hard enough to tell the two arms of the evaluation apart. The first eight ended in a tie; see
+   [evaluation.md](evaluation.md).

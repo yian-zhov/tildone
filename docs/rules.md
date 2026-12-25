@@ -12,8 +12,8 @@ To turn a rule off, set it to `false` in your configuration, for example
 `{"rules": {"unbounded-wait": false}}`. The README describes the
 [configuration files](../README.md#configuration) and how to change a rule's message or add a rule.
 
-The tests run the hook exactly as it is passed to the agent. It has not been tried with the real Claude Code
-yet.
+The tests run the hook exactly as it is passed to the agent. It has been tried once with the real Claude Code,
+version 2.1.358: the built-in rule and one added rule each blocked the command they were meant to block.
 
 ## unbounded-wait
 
@@ -39,12 +39,10 @@ for i in $(seq 120); do grep -q DONE run.log && break; sleep 5; done    # where 
   a command reports, as in `[ $(wc -l < log) -ge 3 ]`, is not a counter.
 - A condition that reads input: `read` or `getopts`.
 - A condition that waits for a local process to end, by its id: `kill -0` or `ps -p`.
-- The time limit of Claude Code's Monitor tool. Its commands reach the hook as Bash calls with a `timeout_ms`,
-  and Claude Code ends them after 30 minutes at most, so they are not judged. The `timeout` of an ordinary Bash
-  call is not a bound: it does not apply to a command in the background.
 
 `cmd && break` alone is not a bound, because `cmd` may never succeed. Nor is waiting for a process by name
-with `pgrep`: the pattern can match another process, or the shell that is waiting.
+with `pgrep`: the pattern can match another process, or the shell that is waiting. The `timeout` option of the
+Bash tool is not one either: it does not apply to a command in the background.
 
 ### What is read
 
@@ -65,7 +63,12 @@ The rule blocks only what it can read clearly, so these pass:
   variable that holds a command's output;
 - a process that never ends, and input that never ends, such as `tail -f log | while read line`.
 
-It can also block a loop that something else would stop, such as a background loop that a later `kill` ends.
+It can also block a loop that something else would stop:
+
+- a loop run with Claude Code's Monitor tool, which has a time limit of its own. Its command reaches the hook
+  like any other Bash call, without that limit, so the rule cannot tell them apart. The agent can add `timeout`
+  as the message says;
+- a background loop that a later `kill` ends.
 
 ### How often it is wrong
 
@@ -96,6 +99,8 @@ That found one miss, a limit on a command's output, which is now blocked.
 
 These numbers have limits:
 
+- They count calls of the Bash tool only. Monitor calls were left out, so loops blocked wrongly there are not
+  in the table.
 - They come from one person's machine and projects. Other people's commands will differ.
 - That machine already had a similar rule, so its agents mostly wrote bounded waits. Expect more blocks
   elsewhere, and a share of wrong ones that these samples cannot show.

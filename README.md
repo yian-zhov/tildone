@@ -2,10 +2,9 @@
 
 **Coding agents that work til it's done, and prove it.**
 
-> Status: early. `tdn init`, `tdn run` and `tdn resume` work. The tests use a scripted stand-in for
-> the agent. With the real Claude Code, `tdn run` has finished one small task, and `tdn resume` has finished two
-> small tasks whose run was killed. The enforced rule has not been tried with the real Claude Code yet.
-> [docs/design.md](docs/design.md) describes the whole first version.
+> Status: early. `tdn init`, `tdn run` and `tdn resume` work with the real Claude Code on small tasks. In a first
+> [evaluation](docs/evaluation.md) on eight small tasks, `tdn` and plain Claude Code tied: both finished all of
+> them. [docs/design.md](docs/design.md) describes the whole first version.
 
 Coding agents are good at starting work. They are less reliable at finishing it: they stop early, lose
 their place after an interruption, or report success without checking. TilDone is a harness for the

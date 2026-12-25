@@ -15,11 +15,11 @@ from tildone.rules import RULES  # noqa: E402
 
 
 def main():
-    call = json.load(sys.stdin)["tool_input"]
-    if not isinstance(call["command"], str):
+    command = json.load(sys.stdin)["tool_input"]["command"]
+    if not isinstance(command, str):
         raise TypeError("the command is not text")
     messages = json.loads(sys.argv[1])
-    reasons = [reason for reason in (RULES[name](call, messages[name]) for name in messages) if reason]
+    reasons = [reason for reason in (RULES[name](command, messages[name]) for name in messages) if reason]
     if reasons:
         print(json.dumps({
             "hookSpecificOutput": {

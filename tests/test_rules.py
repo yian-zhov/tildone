@@ -99,24 +99,24 @@ class UnboundedWaitTest(unittest.TestCase):
     def test_a_wait_without_a_bound_is_blocked(self):
         for name, command in BLOCKED.items():
             with self.subTest(name):
-                self.assertIsNotNone(unbounded_wait.check({"command": command}))
+                self.assertIsNotNone(unbounded_wait.check(command))
 
     def test_everything_else_is_allowed(self):
         for name, command in ALLOWED.items():
             with self.subTest(name):
-                self.assertIsNone(unbounded_wait.check({"command": command}))
+                self.assertIsNone(unbounded_wait.check(command))
 
     def test_the_message_names_the_loop_and_a_way_out(self):
-        message = unbounded_wait.check({"command": f"make; {LOOP}; echo ready"})
+        message = unbounded_wait.check(f"make; {LOOP}; echo ready")
         self.assertIn(f"\n    {LOOP}\n", message)
         self.assertIn("timeout 600 bash -c '", message)
         for line in message.splitlines():
             if line.startswith("    ") and line.strip() != LOOP:
-                self.assertIsNone(unbounded_wait.check({"command": line}))
+                self.assertIsNone(unbounded_wait.check(line))
 
     def test_a_long_loop_is_shortened(self):
         command = f"while true; do echo {'x' * 5000}; sleep 1; done"
-        message = unbounded_wait.check({"command": command})
+        message = unbounded_wait.check(command)
         self.assertLess(len(message), 1000)
 
 
@@ -132,12 +132,12 @@ class HookTest(unittest.TestCase):
     def payload(self, command, **options):
         return json.dumps({"tool_name": "Bash", "tool_input": {"command": command, **options}})
 
-    def assert_denied(self, result):
+    def assert_denied(self, result, loop=LOOP):
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "PreToolUse")
         self.assertEqual(output["permissionDecision"], "deny")
-        self.assertIn(LOOP, output["permissionDecisionReason"])
+        self.assertIn(loop, output["permissionDecisionReason"])
 
     def test_a_blocked_command_is_denied_with_the_reason(self):
         self.assert_denied(self.hook(self.payload(LOOP)))
@@ -150,8 +150,10 @@ class HookTest(unittest.TestCase):
         result = self.hook(self.payload(LOOP), rules="{}")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
-    def test_a_monitor_has_its_own_time_limit(self):
-        result = self.hook(self.payload(LOOP, timeout_ms=300000))
+    def test_a_monitor_looks_like_any_other_bash_call(self):
+        loop = "while true; do echo tick; sleep 1; done"
+        self.assert_denied(self.hook(self.payload(loop, description="Count ticks")), loop)
+        result = self.hook(self.payload(f"timeout 600 bash -c '{loop}'", description="Count ticks"))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_the_timeout_of_a_bash_call_is_not_a_bound(self):
@@ -159,8 +161,7 @@ class HookTest(unittest.TestCase):
         self.assert_denied(self.hook(self.payload(LOOP, timeout=60000, run_in_background=True)))
 
     def test_input_it_cannot_use_is_an_error(self):
-        unusable = ("{}", '{"command": 1}', '{"timeout_ms": 1}', '{"command": 1, "timeout_ms": 1}')
-        for stdin in ("", "{", "[]", "{}", *(f'{{"tool_input": {value}}}' for value in unusable)):
+        for stdin in ("", "{", "[]", "{}", '{"tool_input": {}}', '{"tool_input": {"command": 1}}'):
             with self.subTest(stdin):
                 result = self.hook(stdin)
                 self.assertEqual((result.returncode, result.stdout), (2, ""))

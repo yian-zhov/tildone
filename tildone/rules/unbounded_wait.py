@@ -35,11 +35,9 @@ or, where `timeout` is not installed, a number of attempts:
 Then check whether the wait succeeded."""
 
 
-def check(call, message=None):
-    """Return why the call is blocked, or None. A message of the user's own has {loop} for the loop."""
-    if "timeout_ms" in call:
-        return None  # a Monitor call, which Claude Code ends at that limit
-    loop = find(call["command"])
+def check(command, message=None):
+    """Return why the command is blocked, or None. A message of the user's own has {loop} for the loop."""
+    loop = find(command)
     if loop is None:
         return None
     text = " ".join(loop.split())

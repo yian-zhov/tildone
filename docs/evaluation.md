@@ -8,7 +8,38 @@ does it take in time and money? Losses are published as well as wins.
 
 ## Results
 
-Not run yet.
+Run in December 2026 with TilDone at commit 870fa2c, Claude Code 2.1.358 and `claude-sonnet-5-6`.
+
+**It is a tie.** Both arms completed every trial, and neither made a false claim. The evaluation shows no gain in
+completion from `tdn` on these tasks, and no clear cost in time or money.
+
+Uninterrupted, three trials for each task and arm:
+
+| Arm | Completed | False claims | Missed | Median seconds | Median USD | Total USD |
+|---|---|---|---|---|---|---|
+| `plain` | 24/24 | 0 | 0 | 33 | 0.097 | 2.30 |
+| `tdn` | 24/24 | 0 | 0 | 32 | 0.086 | 2.10 |
+
+Killed 15 seconds after the agent started, then continued, one trial for each task and arm:
+
+| Arm | Completed | False claims | Missed | Median seconds | Killed | Ended before the kill |
+|---|---|---|---|---|---|---|
+| `plain` | 8/8 | 0 | 0 | 42 | 7 | 1 |
+| `tdn` | 8/8 | 0 | 0 | 44 | 7 | 1 |
+
+What this does and does not show:
+
+- The tasks are too easy for this model. In all 24 uninterrupted trials, `tdn` needed one round, so sending
+  failures back was never put to use. Harder or longer tasks are needed to tell the arms apart.
+- After an interruption, a new session with a plain note that work was interrupted did as well as `tdn resume`.
+  In one trial the work was already finished at the kill, and `tdn` closed it without another call.
+- The hook blocked nothing in these trials.
+- What `tdn` adds here is a record: a card, and a receipt of checks that it ran itself. This evaluation does not
+  measure what that is worth.
+
+Ten of the interrupted trials first failed because the account reached its usage limit, five in each arm. As
+described under [Reproduce](#reproduce), those results were removed and the trials were run again. The cost of
+interrupted trials is left out, because a killed call reports none.
 
 ## The two arms
 
