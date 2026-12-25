@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tildone"
+version = "0.1.0"
+description = "Carry a coding agent's task to a verified finish"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+
+[project.scripts]
+tdn = "tildone.cli:main"
+
+[tool.setuptools]
+packages = ["tildone"]

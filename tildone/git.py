@@ -1,0 +1,43 @@
+"""The Git commands tdn needs. They run in the current directory."""
+import subprocess
+
+
+class GitError(Exception):
+    pass
+
+
+def call(args, accepted):
+    command = ["git", "-c", "core.quotePath=false", *args]
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
+    if result.returncode not in accepted:
+        output = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+        raise GitError(f"git {args[0]} failed: {output}")
+    return result
+
+
+def run(*args):
+    return call(args, (0,)).stdout.decode("utf-8", "replace").rstrip("\n")
+
+
+def ok(*args):
+    """Ask Git a yes/no question: exit 0 is yes, exit 1 is no, anything else is an error."""
+    return call(args, (0, 1)).returncode == 0
+
+
+def head():
+    """The current branch, empty when detached, and the current commit."""
+    return run("branch", "--show-current"), run("rev-parse", "HEAD")
+
+
+def status():
+    """Uncommitted and untracked paths, each after its two-letter state."""
+    listed = run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
+    return frozenset(entry for entry in listed.split("\0") if entry)
+
+
+def tracked(entries):
+    return frozenset(entry for entry in entries if not entry.startswith("??"))
+
+
+def paths(entries):
+    return "\n".join(f"  {path}" for path in sorted(entry[3:] for entry in entries))
