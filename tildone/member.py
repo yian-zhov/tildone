@@ -28,8 +28,8 @@ def main():
     return cli.exit_code(lambda: finish(**plan))
 
 
-def finish(card_id, branch, home, limits):
-    options = config.options(limits, ())
+def finish(card_id, branch, home, given):
+    options = config.unpack(given)
     with state.lock() as lock:
         if branch_exists(card_id):
             task = state.load(card_id)

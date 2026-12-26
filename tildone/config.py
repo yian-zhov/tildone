@@ -50,6 +50,16 @@ def options(limits, allow):
     return Options(limits, tuple(command.strip() for command in allow), read(user_path()))
 
 
+def pack(options):
+    user = None if options.user is None else options.user.decode("utf-8")
+    return {"limits": options.limits, "allow": options.allow, "user": user}
+
+
+def unpack(fields):
+    user = None if fields["user"] is None else fields["user"].encode("utf-8")
+    return Options(fields["limits"], tuple(fields["allow"]), user)
+
+
 def load(options, project):
     """Merge the user file, the content of a project file or None, and the command line."""
     layers = [(user_path(), options.user), (PROJECT, project)]

@@ -4,7 +4,7 @@ import pathlib
 import sys
 from dataclasses import replace
 
-from tildone import acceptance, children, config, git, publish, state, worktree
+from tildone import acceptance, approval, children, config, git, publish, state, worktree
 from tildone.errors import CannotStart, NotDone
 from tildone.run import branch_exists, card_on, enter_repository, find_target, is_private
 from tildone.several import fitting_cards, in_order
@@ -110,6 +110,8 @@ def finish(todo, options, jobs, lock):
 
 def carry_tasks(todo, options, jobs, lock):
     waiting = [name for name in todo.cards if not is_added(todo, name)]
+    if waiting:
+        approval.show(config.load(options, None).approved)
     failed = []
     with children.running(lock) as tasks:
         while True:
@@ -147,7 +149,7 @@ def start(todo, name, options, tasks):
     path = worktree.of_task(name)
     if not path.exists():
         worktree.add("--detach", "--force", str(path), f"refs/heads/{todo.branch}")
-    plan = {"card_id": name, "branch": todo.branch, "home": os.getcwd(), "limits": options.limits}
+    plan = {"card_id": name, "branch": todo.branch, "home": os.getcwd(), "given": config.pack(options)}
     tasks.start(name, [sys.executable, "-I", str(MEMBER), json.dumps(plan)], path)
 
 

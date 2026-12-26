@@ -98,7 +98,7 @@ def work(task, start, prompt, settings, lock):
 def kept_open(task):
     """If the work stops early, leave an active card and say how to continue."""
     where = f"The work is on branch {task.branch} and not in {task.target}."
-    how = f"To continue: tdn resume {task.card.id}"
+    how = how_to_continue(task, "To continue")
     log = state.blocked_path()
     log.unlink(missing_ok=True)
     try:
@@ -122,8 +122,13 @@ def blocked_note(task, log):
     if not commands:
         return ""
     options = blocked.options(commands)
-    how = f"\nTo continue and approve them: tdn resume {task.card.id}{options}" if options else ""
+    how = f"\n{how_to_continue(task, 'To continue and approve them')}{options}" if options else ""
     return f"\n\n{blocked.note(commands)}{how}"
+
+
+def how_to_continue(task, purpose):
+    place = f", in {task.home}" if task.home else ""
+    return f"{purpose}{place}: tdn resume {task.card.id}"
 
 
 def restore_card(task):
