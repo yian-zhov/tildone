@@ -29,6 +29,26 @@ step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=
 print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
 sys.exit(step.returncode)
 """
+# Stands in for the Bash tool in an agent step: `call-bash COMMAND` asks the hooks of this session and runs the
+# command only if none denies it. Every call and its answer go to the file `bash`.
+FAKE_BASH = """#!{python}
+import json, os, pathlib, subprocess, sys
+state, command = pathlib.Path(os.environ["FAKE_STATE"]), sys.argv[1]
+args = json.loads((state / "calls").read_text().splitlines()[-1])["args"]
+payload = json.dumps({{"tool_name": "Bash", "tool_input": {{"command": command}}, "cwd": os.getcwd()}})
+reasons = []
+for entry in json.loads(args[args.index("--settings") + 1])["hooks"]["PreToolUse"]:
+    for hook in entry["hooks"]:
+        answer = subprocess.run(hook["command"], shell=True, input=payload, capture_output=True, text=True)
+        if answer.returncode:
+            reasons.append(answer.stderr)
+        elif answer.stdout:
+            reasons.append(json.loads(answer.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+with (state / "bash").open("a") as log:
+    log.write(json.dumps({{"command": command, "reasons": reasons}}) + "\\n")
+if not reasons:
+    subprocess.run(["sh", "-c", command], stdout=subprocess.DEVNULL)
+"""
 WORK = "echo hello > out.txt; git add out.txt; git commit -qm 'feat: add out'"
 CHECK = "test -f out.txt"
 # In an agent step or a Git hook, tdn is the grandparent of the shell.
@@ -56,9 +76,9 @@ class RunTestCase(unittest.TestCase):
         self.repo, self.bin = self.temp / "repo", self.temp / "bin"
         self.repo.mkdir()
         self.bin.mkdir()
-        claude = self.bin / "claude"
-        claude.write_text(FAKE_CLAUDE.format(python=sys.executable))
-        claude.chmod(0o755)
+        for name, script in (("claude", FAKE_CLAUDE), ("call-bash", FAKE_BASH)):
+            (self.bin / name).write_text(script.format(python=sys.executable))
+            (self.bin / name).chmod(0o755)
         self.env = {
             **os.environ,
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
@@ -160,6 +180,12 @@ class RunTestCase(unittest.TestCase):
     def calls(self):
         path = self.temp / "calls"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def bash_calls(self):
+        """What the agent tried with `call-bash`: each command, and why it was denied or an empty text."""
+        path = self.temp / "bash"
+        calls = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [(call["command"], "\n".join(call["reasons"])) for call in calls]
 
     def assert_exit(self, result, code):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)

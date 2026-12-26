@@ -20,7 +20,7 @@ class DeliveryTest(RunTestCase):
         verified = self.git("rev-parse", "main~1")
         (call,) = self.calls()
         session = call["args"][call["args"].index("--session-id") + 1]
-        outcomes = ("before: exit 1", "after: exit 0", "- out.txt", "- Rules: unbounded-wait\n")
+        outcomes = ("before: exit 1", "after: exit 0", "- out.txt", "- Rules: unbounded-wait, unapproved-outbound\n")
         for text in (self.base, verified, session, CHECK, *outcomes):
             self.assertIn(text, receipt)
         self.assertIn("Add out", call["prompt"])
@@ -228,7 +228,7 @@ class RulesTest(RunTestCase):
             for command, denied in (("while true; do sleep 1; done", True), ("sleep 1", False)):
                 result = subprocess.run(
                     hook["command"], shell=True, cwd=self.repo, env=self.env, text=True,
-                    input=json.dumps({"tool_input": {"command": command}}), capture_output=True,
+                    input=json.dumps({"tool_input": {"command": command}, "cwd": str(self.repo)}), capture_output=True,
                 )
                 self.assert_exit(result, 0)
                 self.assertEqual('"permissionDecision": "deny"' in result.stdout, denied)
