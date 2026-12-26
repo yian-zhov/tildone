@@ -2,8 +2,7 @@
 
 **Coding agents that work til it's done, and prove it.**
 
-> Status: early. `tdn init`, `tdn run` and `tdn resume` work with the real Claude Code on small tasks. `tdn fix` is
-> new and has been tested only with a scripted agent.
+> Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks.
 > [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
