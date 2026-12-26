@@ -10,8 +10,6 @@ NO_LIST = "No list is saved; to try again, give the same command."
 
 
 class BeforeTheFirstCardTest(ListTestCase):
-    """The whole list is judged before anything runs."""
-
     def test_the_conditions_are_checked_in_this_order(self):
         self.card("a", "c")
         self.card("b", status="blocked")
@@ -86,7 +84,7 @@ class BeforeTheFirstCardTest(ListTestCase):
         for cards, circle in (
             ({"a": "c", "b": None, "c": "a"}, "a -> c -> a"),
             ({"a": "a", "b": None}, "a -> a"),
-            ({"a": "b", "b": "c", "c": "d", "d": "b"}, "b -> c -> d -> b"),  # a only waits for them
+            ({"a": "b", "b": "c", "c": "d", "d": "b"}, "b -> c -> d -> b"),
         ):
             with self.subTest(circle):
                 for name, dep in cards.items():
@@ -105,10 +103,7 @@ class BeforeTheFirstCardTest(ListTestCase):
 
 
 class OrderTest(ListTestCase):
-    """Dependencies decide the order, and then the order in which the ids were given."""
-
     def test_the_order_is_printed_before_the_first_card(self):
-        # The first card cannot start, so each case stops right after its order.
         for names, deps, order in (
             ("a b c", {}, "a, b, c"),
             ("c b a", {}, "c, b, a"),
@@ -130,7 +125,6 @@ class OrderTest(ListTestCase):
         self.card("b")
         self.card("c")
         self.commit_cards()
-        # Each step also needs the files of the cards before it.
         steps = [work_on("b"), f"test -f b.txt && {work_on('c')}", f"test -f c.txt && {work_on('a')}"]
         self.assert_finished(self.tdn("a", "b", "c", steps=steps), "b", "c", "a")
         self.assertEqual(self.closed(), ["b", "c", "a"])
@@ -157,7 +151,7 @@ class OrderTest(ListTestCase):
         self.assert_stopped(result, 1, "Stopped at b. Done: a. Left: none.", branch="tdn/b")
 
     def test_a_card_that_is_not_committed_enters_history_with_its_own_task(self):
-        for name in ("a", "b", "list"):  # the names of the files that tdn saves are ids like any other
+        for name in ("a", "b", "list"):
             self.card(name)
         steps = [work_on("a"), work_on("b"), work_on("list")]
         self.assert_finished(self.tdn("a", "b", "list", steps=steps), "a", "b", "list")
@@ -191,8 +185,6 @@ class OrderTest(ListTestCase):
 
 
 class StoppingTest(ListTestCase):
-    """The first card that is not finished stops the list."""
-
     def setUp(self):
         super().setUp()
         for name in ("a", "b", "c"):
@@ -210,7 +202,7 @@ class StoppingTest(ListTestCase):
             "cards": ["a", "b", "c"], "target": "main", "known": [],
         })
         self.assertIn("To continue: tdn resume b", result.stderr)
-        self.assertNotIn("tdn resume", result.stdout)  # once is enough
+        self.assertNotIn("tdn resume", result.stdout)
 
     def test_a_card_that_cannot_start_leaves_the_target_checked_out(self):
         self.card("b", check="test ! -f a.txt || echo x >> README")
@@ -252,7 +244,7 @@ class StoppingTest(ListTestCase):
         process = subprocess.Popen(
             self.command("a", "b", "c", steps=steps), cwd=self.repo, env=self.env,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            # Whether SIGHUP is ignored is inherited, so it must not depend on how the tests were started.
+            # External: a process inherits whether SIGHUP is ignored.
             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL),
         )
         self.wait_for(pid.exists, "the command that waits")
@@ -292,8 +284,6 @@ class StoppingTest(ListTestCase):
 
 
 class UntrackedFilesTest(ListTestCase):
-    """What the checks of one card leave behind does not stop the next one."""
-
     def test_the_next_card_starts_over_the_files_of_the_last_checks(self):
         self.card("a", check="echo x >> log.txt; test -f a.txt")
         self.card("b", check="echo x >> more.txt; test -f b.txt")
@@ -316,8 +306,6 @@ class UntrackedFilesTest(ListTestCase):
 
 
 class ChangedCardTest(ListTestCase):
-    """The cards still to come must not change while the agent works."""
-
     CARD = ".tildone/tasks/b.md"
     CHANGES = {
         "done": f"sed -i.bak 's/^status: .*/status: done/' {CARD}; rm {CARD}.bak",
@@ -326,14 +314,12 @@ class ChangedCardTest(ListTestCase):
     }
 
     def assert_noticed(self, *changes, prepare=lambda: None):
-        """Each change stops the list after a is delivered, whether or not Git shows it."""
         for change in changes:
             with self.subTest(change):
                 for name in ("a", "b", "c"):
                     self.card(name)
                 prepare()
                 result = self.tdn("a", "b", "c", steps=[f"{work_on('a')}; {self.CHANGES[change]}"])
-                # Whatever b says now, only the agent says it.
                 self.assert_stopped(result, 2, "Stopped after a. Done: a. Left: b, c.")
                 self.assertIn(f"changed while tdn worked on a:\n  {self.CARD}\n", result.stderr)
                 self.assertNotIn("c.md", result.stderr)
@@ -367,7 +353,7 @@ class ChangedCardTest(ListTestCase):
             self.card(name)
         step = f"{work_on('a')}; {self.CHANGES['other checks']}"
         self.assert_exit(self.tdn("a", "b", "c", steps=[step]), 2)
-        self.assertIn("- true\n", self.read(self.CARD))  # tdn does not undo the change
+        self.assertIn("- true\n", self.read(self.CARD))
         self.assert_finished(self.resume(steps=[work_on("b"), work_on("c")]), "a", "b", "c")
         self.assertIn("    true\n", self.read(".tildone/receipts/b.md"))
 
@@ -385,7 +371,6 @@ class ChangedCardTest(ListTestCase):
         for name in ("b", "a", "c"):
             self.card(name)
         self.assert_exit(self.tdn("b", "a", "c", "--attempts", "1", steps=[work_on("b"), "true"]), 1)
-        # b is done, but its turn would come again if the agent could open it unseen.
         reopen = f"sed -i.bak 's/^status: .*/status: open/' {self.CARD}; rm {self.CARD}.bak"
         result = self.resume(steps=[f"{work_on('a')}; {reopen}"])
         self.assert_stopped(result, 2, "Stopped after a. Done: a. Left: b, c.")
@@ -393,8 +378,6 @@ class ChangedCardTest(ListTestCase):
 
 
 class OneListTest(ListTestCase):
-    """A working tree has at most one list."""
-
     def setUp(self):
         super().setUp()
         for name in ("a", "b", "c", "d"):
@@ -413,7 +396,7 @@ class OneListTest(ListTestCase):
         self.list_file().unlink()
         self.assert_exit(self.tdn("c", "d", steps=[work_on("c"), work_on("d")]), 0)
         self.assertEqual(self.closed(), ["c", "d"])
-        self.assertEqual(self.states(), ["a.json"])  # what the first list left is untouched
+        self.assertEqual(self.states(), ["a.json"])
 
     def test_one_task_works_as_before(self):
         saved = self.saved_list()

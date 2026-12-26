@@ -1,4 +1,3 @@
-"""Start Claude Code and read its answer. Nothing it says counts as evidence."""
 import json
 import os
 import pathlib
@@ -9,8 +8,7 @@ from dataclasses import replace
 
 from tildone import process, state
 
-# One line with at least one visible character and no control characters. Claude Code validates its answer
-# against this, so the model can correct a bad command. No lookaround: not every validator supports it.
+# External: Claude Code checks its answer against this pattern, and not every validator supports lookaround.
 CHECK_PATTERN = r"^[^\x00-\x1f\x7f-\x9f]*[^\s\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$"
 CHECKS_SCHEMA = {
     "type": "object",
@@ -125,7 +123,6 @@ def exceptions(approved):
 
 
 def prompt(task, problems, approved):
-    """What a new session gets for the step that the task is in. `problems` are those that resume found."""
     text = (
         reproduce_prompt(task, approved) if task.reproducing
         else first_prompt(replace(task.card, done_when=task.checks), approved)
@@ -168,7 +165,6 @@ def propose(request, timeout, lock, fix):
     reply = call(prompt, options, timeout, lock)
     output = reply.get("structured_output")
     checks = output.get("checks") if isinstance(output, dict) else None
-    # The user approves what the terminal shows, so nothing in a command may be invisible.
     if not checks or not all(isinstance(check, str) and check.isprintable() for check in checks):
         raise AgentError(f"the agent proposed unusable checks: {json.dumps(output)}")
     return tuple(check.strip() for check in checks)
@@ -197,7 +193,6 @@ def rule_commands(settings, approved, checks):
             "messages": settings.messages, "approved": approved, "checks": checks,
             "root": os.getcwd(), "blocked": str(state.blocked_path()),
         }
-        # By path and with -I, not -m: the working directory is the user's, and may hold modules of the same name.
         built_in = [sys.executable, "-I", str(HOOK), json.dumps(given)]
         commands.insert(0, shlex.join(built_in))
     return commands

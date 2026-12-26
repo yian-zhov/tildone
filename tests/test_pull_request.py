@@ -1,4 +1,3 @@
-"""`tdn run --pr` and `tdn fix --pr`: what must hold before the work, and what GitHub gets after it."""
 import json
 import shlex
 import shutil
@@ -14,8 +13,6 @@ FIX_STEPS = [f"echo x > {name}.txt; git add {name}.txt; git commit -qm '{name}'"
 
 
 class BeforeTheWorkTest(PullRequestTestCase):
-    """A run that cannot deliver is refused before it costs anything."""
-
     def assert_nothing_begins(self, message, *args):
         refs = self.remote_refs()
         result = self.tdn(*(args or ("Add out",)), "--pr", steps=[WORK])
@@ -156,8 +153,6 @@ class HelpTest(PullRequestTestCase):
 
 
 class WithoutACardTest(PullRequestTestCase):
-    """The two steps can be used for work that is not one card."""
-
     BRANCH = "tdn-group/some-cards"
 
     def python(self, *lines):
@@ -182,8 +177,6 @@ class WithoutACardTest(PullRequestTestCase):
 
 
 class PrivateCardTest(PullRequestTestCase):
-    """A private card gives the pull request no name, title or text."""
-
     def setUp(self):
         super().setUp()
         self.make_private()

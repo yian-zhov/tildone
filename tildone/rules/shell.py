@@ -1,13 +1,8 @@
-"""Read shell text far enough to find its loops and the commands in them. Nothing is run.
-
-This is not a full shell grammar. Text it cannot follow raises Unreadable.
-"""
 import re
 
 REDIRECT = re.compile(r"&>>?|<<<|<<-?|[<>]&|<>|>>|>\||[<>]")
 SEPARATOR = re.compile(r"&&|\|\||\|&|;|&|\|")
 CASE_END = re.compile(r";;&|;;|;&")
-# These only divide a compound command; the commands around them are read all the same.
 DIVIDERS = {"then", "else", "elif", "time", "coproc"}
 CLOSERS = {"do", "done", "fi", "esac", "}"}
 
@@ -17,24 +12,19 @@ class Unreadable(Exception):
 
 
 class Command:
-    """One simple command. A word is unquoted text in which $() stands for any command substitution."""
-
     def __init__(self, words, negated=False):
         self.words = words
-        self.text = ""  # the same with its quotes and redirections, and one space between two parts
+        self.text = ""
         self.negated = negated
-        self.stdin = None  # the body of a heredoc
+        self.stdin = None
 
 
 class Loop:
-    """`commands[start:body]` is the loop's condition and `commands[body:end]` its body."""
-
     def __init__(self, kind, start, body, end, text):
         self.kind, self.start, self.body, self.end, self.text = kind, start, body, end, text
 
 
 def read(text):
-    """Return every command in the text, in order, and every loop."""
     reader = Reader(text, [], [])
     reader.block()
     return reader.commands, reader.loops
@@ -44,7 +34,7 @@ class Reader:
     def __init__(self, text, commands, loops):
         self.text, self.commands, self.loops = text, commands, loops
         self.at = 0
-        self.heredocs = []  # opened on this line; the bodies start on the next one
+        self.heredocs = []
 
     def next_is(self, *options):
         return self.text.startswith(options, self.at)
@@ -56,17 +46,13 @@ class Reader:
         return found
 
     def find(self, mark):
-        """Return the text up to the mark, and move past it."""
         end = self.text.find(mark, self.at)
         if end < 0:
             raise Unreadable(f"no closing {mark}")
         found, self.at = self.text[self.at:end], end + len(mark)
         return found
 
-    # Commands
-
     def block(self, *ends):
-        """Read commands up to one of the closing words or signs, and return it."""
         negated = False
         while True:
             self.blanks()
@@ -107,7 +93,6 @@ class Reader:
                     self.simple(source, word, start, negated)
 
     def compound(self, name, start):
-        """Read the rest of a compound command, if that is what the word begins."""
         if name in ("while", "until"):
             first = len(self.commands)
             self.block("do")
@@ -157,7 +142,7 @@ class Reader:
 
     def simple(self, source, word, start, negated):
         if self.match(re.compile(r"\(\s*\)")):
-            return  # `name()`: the function's body follows as a command of its own
+            return
         command = Command([], negated)
         self.commands.append(command)
         if source == "[[":
@@ -167,7 +152,6 @@ class Reader:
             command.words = self.arguments(command)
 
     def arguments(self, command=None, stop=None):
-        """Read words up to the end of the command, or up to and including the stop word."""
         words = []
         while True:
             self.blanks()
@@ -184,7 +168,6 @@ class Reader:
                 command.text = f"{command.text} {self.text[start:self.at]}".lstrip()
 
     def condition(self):
-        """Read the inside of [[ ]], where < > ( ) && and || do not divide commands."""
         words = []
         while True:
             self.space()
@@ -194,7 +177,6 @@ class Reader:
                 return words
 
     def match_redirect(self):
-        """Is this command one that begins with a redirection? Leaves the position alone."""
         return re.compile(r"\d*(?:&>|[<>](?!\())").match(self.text, self.at)
 
     def redirect(self, command):
@@ -210,10 +192,7 @@ class Reader:
             self.heredocs.append((target if raw != target else raw, sign == "<<-", command))
         return True
 
-    # Space
-
     def blanks(self):
-        """Skip spaces, continued lines and a comment."""
         self.match(re.compile(r"(?:[ \t\r]|\\\n)*(?:#[^\n]*)?"))
 
     def space(self):
@@ -234,15 +213,13 @@ class Reader:
                 line = self.text[self.at:end]
                 line = line.lstrip("\t") if tabs else line
                 if line == mark:
-                    self.at = end  # keep the newline: it ends the line
+                    self.at = end
                     break
                 self.at = end + 1
                 lines.append(line)
             if command:
                 command.stdin = "\n".join(lines)
         self.heredocs = []
-
-    # Words
 
     def word(self):
         parts = []
@@ -338,7 +315,6 @@ class Reader:
         return self.text[start:self.at]
 
     def arithmetic(self):
-        """Read ((...)) and return what is inside."""
         self.at += 2
         start, depth = self.at, 0
         while depth or not self.next_is("))"):

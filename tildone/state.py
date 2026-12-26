@@ -1,4 +1,3 @@
-"""What tdn must remember to continue a task. It lives in the Git directory, so it never enters history."""
 import contextlib
 import fcntl
 import json
@@ -23,17 +22,17 @@ class Task:
     target: str
     base: str
     private: bool
-    before: tuple  # one process.Result for each check, from before any work
-    known: frozenset  # git.status() entries that are not the agent's
-    project: Optional[str]  # the project file when the task began
+    before: tuple
+    known: frozenset
+    project: Optional[str]
     sessions: tuple = ()
     rounds: int = 0
-    fix: bool = False  # the bug must be shown before it is fixed
-    expected: Optional[str] = None  # what the failing output must contain; None: the user is asked
-    reproduction: Optional[Reproduction] = None  # None until it is confirmed
-    place: Optional[Place] = None  # where the pull request goes; None: the target gets the work directly
-    commit: Optional[str] = None  # what the pull request must hold, once every check has passed
-    approved: tuple = ()  # every approval that a run of this task had, for the receipt only
+    fix: bool = False
+    expected: Optional[str] = None
+    reproduction: Optional[Reproduction] = None
+    place: Optional[Place] = None
+    commit: Optional[str] = None
+    approved: tuple = ()
     home: Optional[str] = None
     setup: Optional[str] = None
 
@@ -59,10 +58,9 @@ def with_setup(setup, checks):
 
 @dataclass(frozen=True)
 class List:
-    """Several tasks that run one after another. The cards themselves say which of them are done."""
-    cards: tuple  # all ids, in the order of the run
+    cards: tuple
     target: str
-    known: frozenset = frozenset()  # git.status() entries that the last delivered card's checks left
+    known: frozenset = frozenset()
     branch: Optional[str] = None
     base: Optional[str] = None
     place: Optional[Place] = None
@@ -82,7 +80,6 @@ def path(card_id):
 
 
 def blocked_path():
-    """Where the hook writes the outbound commands that it blocks. Not a .json file, like the list."""
     return directory() / "blocked"
 
 
@@ -124,7 +121,6 @@ def load(card_id):
             "sessions": tuple(fields["sessions"]),
             "reproduction": load_reproduction(fields.get("reproduction")),
             "place": fields.get("place") and Place(**fields["place"]),
-            # A task that an earlier version saved has none.
             "approved": tuple((command, source) for command, source in fields.get("approved", ())),
         })
     except (OSError, ValueError, TypeError, KeyError, card.CardError) as error:
@@ -140,7 +136,6 @@ def load_reproduction(fields):
 
 
 def pack(result):
-    """Leave out the output, because it can contain secrets."""
     return {"outcome": result.outcome, "seconds": result.seconds}
 
 
@@ -153,7 +148,6 @@ def delete(task):
 
 
 def list_path():
-    """Not a .json file: each of those is the state of the card with that name, and a card may have any id."""
     return directory() / "list"
 
 
@@ -163,7 +157,6 @@ def save_list(todo):
 
 
 def load_list():
-    """The list that is not finished, or None."""
     source = list_path()
     if not source.exists():
         return None
@@ -185,7 +178,6 @@ def delete_list():
 
 @contextlib.contextmanager
 def lock():
-    """Hold the working tree. The agent inherits the lock, so it stays held if only tdn is killed."""
     source = directory() / "lock"
     source.parent.mkdir(exist_ok=True)
     with open(source, "a") as handle:

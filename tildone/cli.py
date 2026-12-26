@@ -1,4 +1,3 @@
-"""The tdn command line."""
 import argparse
 import signal
 import sys
@@ -122,7 +121,7 @@ def command_line():
 def parse(parser):
     args, extra = parser.parse_known_args()
     if args.command in ("run", "group") and not any(item.startswith("-") for item in extra):
-        # argparse takes positional arguments from one place only: from `run a --attempts 2 b` it leaves b.
+        # External: argparse takes positional arguments from one place only.
         args.request = [*args.request, *extra]
     elif extra:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
@@ -161,9 +160,7 @@ def carry_out(args):
 
 
 def exit_code(action):
-    # Show progress as it happens, also when the output goes to a file or a pipe.
     sys.stdout.reconfigure(line_buffering=True)
-    # The agent has its own process group, so a closed terminal must stop tdn the way Ctrl-C does.
     for number in (signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) == signal.SIG_DFL:
             signal.signal(number, signal.default_int_handler)

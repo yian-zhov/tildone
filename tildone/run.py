@@ -1,4 +1,3 @@
-"""Start one task from a request or a card and carry it to a verified finish."""
 import os
 import shutil
 from dataclasses import replace
@@ -9,10 +8,6 @@ from tildone.terminal import confirmed
 
 
 def run(request, checks, options, fix=False, expected=None, repro=None, pr=False):
-    """Carry one task through. With `fix`, a bug is shown first: by the agent, or by the command `repro`.
-
-    With `pr`, a pull request gets the work, not the target.
-    """
     if not request.strip():
         raise CannotStart("the request is empty")
     if expected is not None and not (expected.strip() and expected.isprintable()):
@@ -31,7 +26,6 @@ def run(request, checks, options, fix=False, expected=None, repro=None, pr=False
 
 
 def prepare(found, target, base, settings, fix=False, expected=None, repro=None, home=None):
-    """Run the checks before any work. Nothing is saved or created yet."""
     active = replace(found, status="active")
     private = is_private(found.id)
     setup = settings.setup if home else None
@@ -58,7 +52,6 @@ def prepare(found, target, base, settings, fix=False, expected=None, repro=None,
 
 
 def carry(task, settings, lock):
-    """Create the task branch and work there until the task is delivered. The branch is still there then."""
     state.save(task)
     git.run("switch", "--quiet", "--create", task.branch, task.base)
     with work.kept_open(task):
@@ -117,7 +110,7 @@ def existing_card(request, checks, repro):
 
 
 def new_card(card_id, request, checks, repro, settings, lock, fix):
-    is_private(card_id)  # refuses a half-ignored .tildone/ before the agent costs anything
+    is_private(card_id)
     checks = list(dict.fromkeys([*settings.checks, *checks, *([] if repro is None else [repro])]))
     checks = checks or accepted_checks(request, settings.agent_timeout, lock, fix)
     return card.Card(card_id, card.new_title(request), "open", (), tuple(checks), request.strip())
@@ -151,7 +144,6 @@ def refuse_group(card_id):
 
 
 def card_on(revision, card_id):
-    """The committed card on a branch, or None."""
     source = card.path(card_id)
     if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
         return None
@@ -159,7 +151,6 @@ def card_on(revision, card_id):
 
 
 def check_open(found):
-    """Judge the status of a card that has no task branch."""
     if found.status == "active":
         raise CannotStart(
             f"{found.id}: status is active, but there is no branch tdn/{found.id} with work to continue; "
@@ -170,7 +161,6 @@ def check_open(found):
 
 
 def check_deps(found, listed=()):
-    """Every dependency must be done, except those in `listed`, which run first."""
     for dep in found.deps:
         if dep in listed:
             continue
@@ -184,7 +174,6 @@ def check_deps(found, listed=()):
 
 
 def taken_ids():
-    """The ids that have a card, or a task branch here or on a remote."""
     branches = git.run("for-each-ref", "--format=%(refname)", "refs/heads/tdn/*", "refs/remotes/*/tdn/*").splitlines()
     return {
         *(path.stem for path in card.TASKS.glob("*.md")),

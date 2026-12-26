@@ -1,4 +1,3 @@
-"""The receipt: what was checked, on which commit, and what the result was."""
 import pathlib
 
 RECEIPTS = pathlib.Path(".tildone/receipts")
@@ -77,13 +76,11 @@ def without_files(text):
 
 
 def with_pull_request(text, address):
-    """Add the address once, however often a delivery is resumed."""
     line = f"\n{PULL_REQUEST}{address}"
     return text if line in text else text.replace("\n- Base commit: ", f"{line}\n- Base commit: ", 1)
 
 
 def pull_request(card_id):
-    """The address of the pull request that a private card's work went to, or None."""
     source = path(card_id)
     lines = source.read_text(encoding="utf-8").splitlines() if source.exists() else []
     return next((line[len(PULL_REQUEST):] for line in lines if line.startswith(PULL_REQUEST)), None)

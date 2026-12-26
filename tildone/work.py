@@ -1,4 +1,3 @@
-"""The rounds that run, fix and resume share: the agent works, then tdn judges."""
 import contextlib
 import uuid
 from dataclasses import replace
@@ -8,7 +7,6 @@ from tildone.errors import CannotContinue, NotDone
 
 
 def settle(task, start, settings):
-    """Judge the branch as it is now. If nothing is wrong, confirm the reproduction or close the task."""
     reproduction.check_target(task)
     shown = task.reproduction
     if shown and shown.commit != task.base:
@@ -65,10 +63,6 @@ def settle_reproduction(task, commit, results, problems):
 
 
 def finish(task, start, settings, lock, problems=()):
-    """Take the steps that are left, and return the task as it is then.
-
-    `problems` are those that resume found in the first step.
-    """
     if task.reproducing:
         task = work(task, start, agent.prompt(task, problems, settings.approved), settings, lock)
         problems = ()
@@ -76,7 +70,6 @@ def finish(task, start, settings, lock, problems=()):
 
 
 def work(task, start, prompt, settings, lock):
-    """Give one step to a new agent session, until nothing is wrong or the rounds run out."""
     step, failure = "", "Still failing"
     if task.reproducing:
         step, failure = " to reproduce the bug", "The bug is not reproduced"
@@ -96,7 +89,6 @@ def work(task, start, prompt, settings, lock):
 
 @contextlib.contextmanager
 def kept_open(task):
-    """If the work stops early, leave an active card and say how to continue."""
     where = f"The work is on branch {task.branch} and not in {task.target}."
     how = how_to_continue(task, "To continue")
     log = state.blocked_path()
@@ -117,7 +109,6 @@ def kept_open(task):
 
 
 def blocked_note(task, log):
-    """Only the user can approve what the agent was refused, so name it, and say how."""
     commands = blocked.read(log)
     if not commands:
         return ""
@@ -132,6 +123,5 @@ def how_to_continue(task, purpose):
 
 
 def restore_card(task):
-    """Whatever the agent did to the card, an unfinished task must not read as done."""
     if git.head()[0] == task.branch and not judge.card_is_intact(task.card):
         card.save(task.card)

@@ -1,4 +1,3 @@
-"""Run one command in its own process group, with a time limit."""
 import contextlib
 import os
 import signal
@@ -13,7 +12,7 @@ STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 @dataclass(frozen=True)
 class Result:
-    outcome: str  # "exit N" or "timed out after Ns"
+    outcome: str
     stdout: str
     stderr: str
     seconds: float
@@ -28,11 +27,7 @@ class Result:
 
 
 def run(command, timeout, stdin="", merge=False, keep=(), env=None):
-    """Run an argument list, or a string as a shell command. Nothing it started outlives this call.
-
-    The command inherits the file descriptors in `keep`.
-    """
-    # Files, not pipes: a background child that keeps a pipe open would block the reader.
+    # External: a child in the background can keep a pipe open, which would block its reader.
     with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as out, \
             tempfile.TemporaryFile() as err:
         source.write(stdin.encode("utf-8"))
@@ -62,7 +57,7 @@ def kill_group(group, number=signal.SIGKILL):
     try:
         os.killpg(group, number)
     except (ProcessLookupError, PermissionError):
-        # Nothing is left to kill. macOS reports a group of only zombies as a permission error.
+        # External: macOS reports a group of only zombies as a permission error.
         pass
 
 

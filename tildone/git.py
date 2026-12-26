@@ -1,4 +1,3 @@
-"""The Git commands tdn needs. They run in the current directory."""
 import subprocess
 
 from tildone import process
@@ -27,7 +26,6 @@ def run_whole(*args):
 
 
 def ok(*args):
-    """Ask Git a yes/no question: exit 0 is yes, exit 1 is no, anything else is an error."""
     return call(args, (0, 1)).returncode == 0
 
 
@@ -36,18 +34,15 @@ def is_branch(name):
 
 
 def head():
-    """The current branch, empty when detached, and the current commit."""
     return run("branch", "--show-current"), run("rev-parse", "HEAD")
 
 
 def status():
-    """Uncommitted and untracked paths, each after its two-letter state."""
     listed = run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
     return frozenset(entry for entry in listed.split("\0") if entry)
 
 
 def changes(*args):
-    """The files that `git diff` names for these arguments, each after the letter for its change."""
     listed = run("diff", "--name-status", "--no-renames", *args)
     return [tuple(line.split("\t", 1)) for line in listed.split("\n") if line]
 

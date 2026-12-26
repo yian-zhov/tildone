@@ -10,8 +10,6 @@ from tests.support import CARD, CHECK, ROOT, WORK, RunTestCase
 
 
 class DeliveryTest(RunTestCase):
-    """A finished task reaches the target branch, or leaves it alone."""
-
     def test_a_finished_task_is_delivered_with_a_receipt(self):
         result = self.tdn("Add out", "--check", CHECK, steps=[WORK])
         self.assert_done(result)
@@ -86,8 +84,6 @@ class DeliveryTest(RunTestCase):
 
 
 class ReportingTest(RunTestCase):
-    """What the checks show, and what is kept of it."""
-
     def test_the_end_of_a_failing_checks_output_is_shown_but_not_kept(self):
         check = "seq 1 12 | sed 's/^/line-/'; test -f out.txt"
         result = self.tdn(
@@ -98,7 +94,7 @@ class ReportingTest(RunTestCase):
         shown = "".join(f"    line-{number}\n" for number in range(3, 13))
         self.assertIn(f"  exit 1: {check}\n{shown}  exit 1: false\n", before)
         self.assertNotIn("line-2\n", before)
-        self.assertNotIn("line-", rounds.replace(check, ""))  # it passes after the work
+        self.assertNotIn("line-", rounds.replace(check, ""))
 
         self.git("switch", "-q", "main")
         (self.temp / "calls").unlink()
@@ -129,8 +125,6 @@ class ReportingTest(RunTestCase):
 
 
 class JudgingTest(RunTestCase):
-    """tdn judges the work itself, whatever the agent says."""
-
     def test_a_failure_goes_back_to_the_same_session(self):
         first = "echo wrong > out.txt; git add out.txt; git commit -qm 'feat: try'"
         check = "cat out.txt; grep -q hello out.txt"
@@ -214,8 +208,6 @@ class JudgingTest(RunTestCase):
 
 
 class RulesTest(RunTestCase):
-    """The agent works under TilDone's rules, in every round."""
-
     def test_the_agents_settings_block_an_unbounded_wait(self):
         self.tdn("Add out", "--check", CHECK, "--attempts", "2", steps=["true"] * 2)
         calls = self.calls()
@@ -244,8 +236,6 @@ class RulesTest(RunTestCase):
 
 
 class StoppingTest(RunTestCase):
-    """Errors, time limits and interrupts stop the run and everything it started."""
-
     def test_a_hanging_check_times_out_with_its_children(self):
         pid = self.temp / "pid"
         check = f"test ! -f out.txt || {{ sleep 30 & echo $! > {shlex.quote(str(pid))}; wait; }}"
@@ -312,8 +302,6 @@ class StoppingTest(RunTestCase):
 
 
 class StartingTest(RunTestCase):
-    """What stops a run before it costs anything."""
-
     def test_a_second_run_in_the_same_working_tree_is_refused(self):
         go = self.temp / "go"
         step = f"while [ ! -f {shlex.quote(str(go))} ]; do sleep 0.05; done; {WORK}"
@@ -391,8 +379,6 @@ class StartingTest(RunTestCase):
 
 
 class IntakeTest(RunTestCase):
-    """Proposed checks, existing cards and new ids."""
-
     def test_a_proposed_check_runs_only_when_accepted(self):
         proof = self.temp / "ran"
         check = f"touch {shlex.quote(str(proof))}; test -f out.txt"
@@ -415,7 +401,7 @@ class IntakeTest(RunTestCase):
         self.tdn("Add out", steps=["true"])
         (call,) = self.calls()
         schema = json.loads(call["args"][call["args"].index("--json-schema") + 1])
-        # fullmatch, because Python's `$` also matches before a final newline and ECMAScript's does not.
+        # External: Python's `$` also matches before a final newline, and ECMAScript's does not.
         pattern = re.compile(schema["properties"]["checks"]["items"]["pattern"])
         for check in ("python3 -m unittest", """test -f "a b" && grep -q 'x' "a b\"""", "x"):
             with self.subTest(check):
@@ -460,7 +446,7 @@ class IntakeTest(RunTestCase):
         self.write(".tildone/tasks/mine.md", CARD.format(id="mine", status="active", deps=""))
         result = self.tdn("mine", steps=[WORK])
         self.assert_refused(result, "set its status back to open in .tildone/tasks/mine.md")
-        self.assertNotIn("tdn resume", result.stderr)  # it would find nothing to resume
+        self.assertNotIn("tdn resume", result.stderr)
         self.assert_refused(self.resume("mine"), "no saved state")
 
     def test_a_new_card_avoids_taken_names(self):

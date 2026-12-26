@@ -1,12 +1,7 @@
-"""Block a command that changes something outside this computer. docs/rules.md says which ones.
-
-Whether the user approved the call is decided in hook.py, because it depends on more than the command.
-"""
 import re
 
 from tildone.rules import launch, shell
 
-# Options that take the next word as their value.
 GIT_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 PUSH_VALUES = {"-o", "--push-option", "--receive-pack", "--exec", "--recurse-submodules"}
 GH_VALUES = {"-R", "--repo", "--hostname"}
@@ -30,7 +25,7 @@ GH_WRITES = {
     "cache": {"delete"},
 }
 HELP = {"--help", "-h"}
-SHORT_DRY_RUN = re.compile(r"-[A-Za-np-z]*n[A-Za-z]*")  # not after an `o`, whose value is the rest of the word
+SHORT_DRY_RUN = re.compile(r"-[A-Za-np-z]*n[A-Za-z]*")
 METHOD = re.compile(r"(?:-i*X=?|--method(?:=|$))(.*)", re.S)
 FIELD = re.compile(r"-i*[fF].*|--(?:raw-)?field(?:=.*)?|--input(?:=.*)?", re.S)
 WRITING = {"POST", "PUT", "PATCH", "DELETE"}
@@ -51,7 +46,6 @@ impossible, commit the work that you have and say which command is missing."""
 
 
 def check(command, message=None, approved=()):
-    """Return why the command is blocked, or None. A message of the user's own has {command} for what is blocked."""
     found = find(command)
     if not found:
         return None
@@ -68,11 +62,10 @@ def shorten(text):
 
 
 def find(text):
-    """Return each outbound command in the text and in the texts that it gives to a shell, as one can type it."""
     try:
         commands, _ = shell.read(text)
     except shell.Unreadable:
-        return []  # only what can be read is judged
+        return []
     found = []
     for command in commands:
         if is_outbound(launch.unwrap(command.words)[0]):
@@ -93,7 +86,6 @@ def is_outbound(words):
 
 
 def plain(words, with_value):
-    """Return the words that are neither options nor the values of those in `with_value`."""
     result, rest = [], iter(words)
     for word in rest:
         if word in with_value:
@@ -104,7 +96,6 @@ def plain(words, with_value):
 
 
 def pushes(args):
-    """Is this a real push, to a remote that is not given as a path? What a remote's name stands for is not known."""
     if any(word == "--dry-run" or SHORT_DRY_RUN.fullmatch(word) for word in args):
         return False
     named = [word[len("--repo="):] for word in args if word.startswith("--repo=")]
@@ -114,7 +105,7 @@ def pushes(args):
 
 
 def is_path(remote):
-    """Git's own distinction: in an address, a colon comes before the first slash."""
+    # External: Git reads what is before a colon as a host only if no slash comes first.
     before, slash, _ = remote.partition("/")
     return remote.startswith("file://") or remote in (".", "..") or bool(slash) and ":" not in before
 
@@ -127,7 +118,8 @@ def writes(words):
         return not {"-l", "--list"}.intersection(words)
     if action == "deploy-key":
         return rest[0] in ("add", "delete")
-    if action == "sync":  # without a repository, it updates the one on this computer
+    # External: without a repository, `gh repo sync` updates the one on this computer.
+    if action == "sync":
         return len(plain(words, GH_VALUES | {"-b", "--branch", "-s", "--source"})) > 2
     return True
 
@@ -137,7 +129,8 @@ def writes_by_api(words):
     if endpoint == "graphql":
         return any(re.search(r"\bmutation\b", word) for word in words)
     if endpoint == "markdown":
-        return False  # it only renders text
+        # External: this endpoint only renders text.
+        return False
     for word, value in zip(words, [*words[1:], ""]):
         method = METHOD.fullmatch(word)
         if method:

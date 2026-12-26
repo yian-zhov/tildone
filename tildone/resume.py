@@ -1,4 +1,3 @@
-"""Continue an interrupted task from what the repository holds now, not from what the last run said."""
 from dataclasses import replace
 
 from tildone import approval, card, close, config, git, group, state, work
@@ -24,7 +23,7 @@ def resume(card_id, options, jobs=None):
         if task.home:
             raise CannotStart(f"{task.card.id} belongs to a group; use `tdn resume` in {task.home}")
         task = current(task)
-        if not is_closed(task):  # otherwise no agent starts, so an approval has no use
+        if not is_closed(task):
             show_approved(options)
             switch_to(task)
             task = carry_on(task, options, lock)
@@ -32,16 +31,14 @@ def resume(card_id, options, jobs=None):
 
 
 def show_approved(options):
-    approval.show(config.load(options, None).approved)  # a project file cannot approve anything
+    approval.show(config.load(options, None).approved)
 
 
 def resume_list(todo, first, options, lock):
-    """Finish the cards that were interrupted, the one named `first` before the others, then start those left."""
     saved = state.saved_ids()
     interrupted = [name for name in todo.cards if name in saved and branch_exists(name)]
     for name in sorted(interrupted, key=lambda name: name != first):
         task = state.load(name)
-        # The checks of another card may have left files since this one was interrupted.
         task = current(replace(task, known=task.known | todo.known))
         if is_closed(task):
             todo = deliver(todo, task)
@@ -56,7 +53,6 @@ def resume_list(todo, first, options, lock):
 
 
 def carry_on(task, options, lock):
-    """Judge the branch as it is now, and work on it until the task is delivered."""
     settings = load_settings(task, options)
     task = replace(task, approved=tuple(dict.fromkeys([*task.approved, *settings.approved])))
     with work.kept_open(task):
@@ -72,16 +68,11 @@ def carry_on(task, options, lock):
 
 
 def load_settings(task, options):
-    """Use the project file the task began with: the agent may have changed the one that is there now.
-
-    What is there now may also be the user's edit, so that is what a new session must leave as it is.
-    """
     began_with = None if task.project is None else task.project.encode("utf-8")
     return replace(config.load(options, began_with), project=config.read(config.PROJECT))
 
 
 def find(card_id, todo):
-    """The task to resume, or None if that is the list `todo`. The list counts as one with the cards on it."""
     listed = todo.cards if todo else ()
     if card_id in listed:
         return None
@@ -107,13 +98,11 @@ def find(card_id, todo):
 
 
 def current(task):
-    """The commit for the pull request counts only while the branch is there: the user may have changed the work."""
     tip = git.run("rev-parse", f"refs/heads/{task.branch}")
     return task if task.commit in (None, tip) else replace(task, commit=None)
 
 
 def is_closed(task):
-    """Nothing is left to judge: the pull request can be opened, or the target has the work."""
     return task.commit is not None or is_delivered(task)
 
 
@@ -147,7 +136,6 @@ def check_reproduction(task):
 
 
 def recover(task):
-    """Undo a close that was not delivered, and return the commit where the work began."""
     close.reopen(task)
     if task.private:
         return task.base
@@ -159,7 +147,6 @@ def recover(task):
 
 
 def check_first(task, commit):
-    """What the first commit holds is not judged as the agent's work, so it must be exactly tdn's."""
     source = str(card.path(task.card.id))
     expected = card.render(task.card).rstrip("\n")
     only_card = git.changed(task.base, commit) == [source]

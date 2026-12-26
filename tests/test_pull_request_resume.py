@@ -1,4 +1,3 @@
-"""A delivery that was interrupted, refused or overtaken, and a task whose pull request is not merged yet."""
 import json
 import unittest
 
@@ -7,8 +6,6 @@ from tests.support import CARD, CHECK, WORK
 
 
 class InterruptedDeliveryTest(PullRequestTestCase):
-    """Wherever the delivery stops, resume ends with exactly one pull request and no new agent session."""
-
     def assert_resumes(self):
         pull = self.assert_delivered(self.resume())
         self.assertEqual(self.remote_refs(), {"main": self.base, CARD_BRANCH: pull["headRefOid"]})
@@ -66,8 +63,6 @@ class InterruptedDeliveryTest(PullRequestTestCase):
 
 
 class StateOnGitHubTest(PullRequestTestCase):
-    """GitHub says how far the delivery came."""
-
     def test_the_pull_request_is_merged(self):
         self.killed(create="die-after")
         self.squash_merge()
@@ -189,8 +184,6 @@ class CardOnAListTest(TwoCardsTestCase):
 
 
 class NewCardOnAListTest(PullRequestTestCase):
-    """The cards were never committed, so only the task branch has the one that is worked on."""
-
     def write_card(self, name):
         self.write(f".tildone/tasks/{name}.md", CARD.format(id=name, status="open", deps=""))
 

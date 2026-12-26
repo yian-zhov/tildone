@@ -1,4 +1,3 @@
-"""Set up a repository: check that tdn can work in it and write the project file."""
 import json
 import pathlib
 
