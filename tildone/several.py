@@ -150,7 +150,7 @@ def report(todo, name, changed):
         print("No list is saved; to try again, give the same command.")
     elif not (branch_exists(name) and status(name, f"tdn/{name}") == "active"):
         # Once the work on a card has begun, the message about that task says how to continue.
-        print(f"To continue: tdn resume {name}")
+        print(f"To continue: tdn resume {left[0] if left and name in done else name}")
 
 
 def status(name, branch):

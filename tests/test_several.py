@@ -229,7 +229,7 @@ class StoppingTest(ListTestCase):
         self.assert_exit(result, 2)
         self.assertIn("refused", result.stderr)
         self.assertIn("Stopped after a. Done: a. Left: b.", result.stdout)
-        self.assertIn("To continue: tdn resume a", result.stdout)
+        self.assertIn("To continue: tdn resume b", result.stdout)
 
     def test_a_branch_without_any_work_is_resumed(self):
         hook = self.hook("post-checkout", 'test "$(git branch --show-current)" != tdn/b || exit 1')
@@ -328,7 +328,7 @@ class ChangedCardTest(ListTestCase):
                 self.assert_stopped(result, 2, "Stopped after a. Done: a. Left: b, c.")
                 self.assertIn(f"changed while tdn worked on a:\n  {self.CARD}\n", result.stderr)
                 self.assertNotIn("c.md", result.stderr)
-                self.assertIn("To continue: tdn resume a", result.stdout)
+                self.assertIn("To continue: tdn resume b", result.stdout)
                 self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
                 self.assertEqual(self.states(), [])
                 self.assertEqual(len(self.calls()), 1)
