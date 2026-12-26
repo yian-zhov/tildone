@@ -28,6 +28,7 @@ def render(task, verified, after, settings, finished, changed):
         f"- Rounds: {task.rounds}",
         f"- Rules: {', '.join([*settings.messages, *settings.commands]) or 'none'}",
         *([f"- Rules turned off: {', '.join(settings.turned_off)}"] if settings.turned_off else []),
+        *(f"- Approved: {command} ({source})" for command, source in task.approved),
         f"- Finished: {finished:%Y-%m-%dT%H:%M:%SZ}",
         "",
         "## Checks",

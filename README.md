@@ -17,8 +17,9 @@ about the same time and at about the same cost. What `tdn` adds is evidence that
 - **Carry a task through.** One card holds the request and the checks that decide when it is done.
 - **Prove it.** A task closes with a receipt: what ran, on which commit, and what the result was.
 - **Resume from facts.** After an interruption, judge the real state of the work before continuing.
-- **Enforce what can be enforced.** Rules a machine can judge are hooks, not reminders in a prompt. One rule
-  works so far: it blocks shell wait loops that have no upper bound. See [docs/rules.md](docs/rules.md).
+- **Enforce what can be enforced.** Rules a machine can judge are hooks, not reminders in a prompt. Two rules
+  work so far: one blocks shell wait loops that have no upper bound, the other blocks a push or a change on
+  GitHub that you did not approve. See [docs/rules.md](docs/rules.md).
 
 ## Install
 
@@ -75,15 +76,27 @@ limits on rounds and time.
 checks allowed in advance, on top of your own Claude Code settings. The checks you give or accept are
 ordinary shell commands. There is no sandbox, and Claude Code usage is billed as usual.
 
-**One rule is enforced.** While the agent works on a task, a hook blocks Bash commands that wait in a loop with
-no upper bound, and tells the agent how to add one. `tdn` passes the hook to that session only and does not
-change your settings files. [docs/rules.md](docs/rules.md) says what the rule blocks, what it misses and how
-often it was wrong. You can turn it off, change its message or add rules: see [Configuration](#configuration).
+**Two rules are enforced.** While the agent works on a task, a hook blocks Bash commands that wait in a loop with
+no upper bound, and commands that change something outside your computer: `git push`, and `gh` when it writes.
+The agent is told why and what to do instead. `tdn` passes the hook to that session only and does not change
+your settings files. [docs/rules.md](docs/rules.md) says what the rules block, what they miss and how often they
+were wrong. You can turn them off, change their messages or add rules: see [Configuration](#configuration).
 
-**If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with
-1 and prints what failed. Your branch is unchanged, the card stays `active`, and the work stays on the task
-branch, which is left checked out. Continue it with `tdn resume`, or delete the branch and start again.
-`tdn run` refuses to start from a task branch, so switch back to your own branch before the next task.
+**To approve a push or a change on GitHub,** give the exact command:
+
+```bash
+tdn run "Publish the docs branch" --check "make docs" --allow "git push origin docs"
+```
+
+`--allow` can be repeated. It works for `tdn run`, `tdn fix` and `tdn resume`, only for that one start of `tdn`, and for
+every card of a list. The agent must run the command alone, exactly as you wrote it, from the repository root. The
+receipt lists what you approved, so do not approve a command that contains a secret. This is not a sandbox: a script
+that pushes is not seen.
+
+**If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with 1 and
+prints what failed, and any command that needs your approval. Your branch is unchanged, the card stays `active`, and
+the work stays on the task branch, which is left checked out. Continue it with `tdn resume`, or delete the branch and
+start again. `tdn run` refuses to start from a task branch, so switch back to your own branch before the next task.
 
 **To keep cards and receipts private,** use `tdn init --private`, or add `.tildone/` to `.git/info/exclude`
 yourself. `tdn` then writes the same files and never commits them. Receipts leave out command output, because it
@@ -167,6 +180,10 @@ only the commits: the branch on GitHub gets a random name, the title is the subj
 subjects and says how many checks passed. `tdn` stops before the push if a commit message contains the name of the
 local task branch, as the message of a merge does. It cannot judge what else the agent wrote into its commits.
 
+**It needs no approval.** `tdn` pushes the work itself. `--allow` is only for what the agent sends out. The receipt
+lists those approvals, also the ones from your user file, so a pull request with a committed card shows them. One for
+a private card does not.
+
 **If the push or the pull request fails,** `tdn` exits with 1. `tdn resume` looks at GitHub and continues from there. It
 never overwrites the remote branch and never opens a second pull request for the same work.
 
@@ -227,6 +244,9 @@ judges the repository as it is now:
   task branch as a test for the bug, and may ask you again.
 - If the work was already delivered, it only cleans up. If someone merged the task branch before the checks
   passed, it says so and changes nothing.
+- Approvals do not carry over. Give `--allow` again if the work still needs it. If an unapproved command was blocked,
+  `tdn` has printed the `tdn resume` command that approves it. If only the delivery is left, no agent starts, and
+  `--allow` changes nothing.
 - For a list of tasks, it finishes the interrupted card first and then starts the ones that are left, from your branch
   as it is now. A card that is `done` by then is skipped. The id of any card on the list stands for the whole list.
 
@@ -257,6 +277,7 @@ Two optional JSON files. The project file wins over the user file, and command-l
 | `attempts` | rounds the agent gets | 3 |
 | `agent_timeout` | seconds for each round | 3600 |
 | `check_timeout` | seconds for each check | 600 |
+| `allow` | list of outbound commands that you approve for every repository; user file only | none |
 | `rules` | object with one entry for each rule, as below | the built-in rules are on |
 
 | Entry in `rules` | Effect |
@@ -264,6 +285,7 @@ Two optional JSON files. The project file wins over the user file, and command-l
 | `"unbounded-wait": false` | turns the rule off; the receipt says so |
 | `"unbounded-wait": true` | in the project file, turns on again what the user file turned off |
 | `"unbounded-wait": {"message": "..."}` | replaces the text the agent gets; `{loop}` stands for the blocked loop |
+| `"unapproved-outbound": ...` | the same three, with `{command}` for the blocked command; only the user file can turn it off |
 | `"my-rule": {"command": "..."}` | adds a rule of your own; user file only |
 
 A key or value that `tdn` does not know is an error, and nothing starts. `tdn` reads the files once, when it
@@ -283,15 +305,15 @@ program wrote to stderr.
 import json
 import sys
 
-if "push --force" in json.load(sys.stdin)["tool_input"]["command"]:
-    sys.stderr.write("Do not force-push. Push to a new branch instead.\n")
+if "npm publish" in json.load(sys.stdin)["tool_input"]["command"]:
+    sys.stderr.write("Do not publish the package. Go on without it.\n")
     sys.exit(2)
 ```
 
 Name it in the user file. The command runs in a shell:
 
 ```json
-{"rules": {"no-force-push": {"command": "~/my-rules/no-force-push.py"}}}
+{"rules": {"no-publish": {"command": "~/my-rules/no-publish.py"}}}
 ```
 
 A project file can name only built-in rules. It cannot add one, because cloning a repository must not install a

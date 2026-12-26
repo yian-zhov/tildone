@@ -1,9 +1,8 @@
 # TilDone design
 
-Status: the first version's scope is decided. [`tdn fix`](#fix), [several tasks](#several-tasks) in one run and delivery
-as a [pull request](#pull-requests) are added to it. [Task groups](#task-groups) and the rule for
-[unapproved outbound commands](#unapproved-outbound-commands) are designed, but not built yet. The README says which
-parts work today.
+Status: the first version's scope is decided. [`tdn fix`](#fix), [several tasks](#several-tasks) in one run, delivery
+as a [pull request](#pull-requests) and the rule for [unapproved outbound commands](#unapproved-outbound-commands) are
+added to it. [Task groups](#task-groups) are designed, but not built yet. The README says which parts work today.
 
 ## Problem
 
@@ -432,7 +431,9 @@ the user's decision.
 | Title | the card's title | the subject of the first commit; for a fix, the first one after the reproduction |
 | Text | the card's text, and the receipt without the list of changed files | the subjects of the commits, the base and the verified commit, and how many checks passed |
 
-The text never holds the output of a check, because it can contain secrets.
+The text never holds the output of a check, because it can contain secrets. The receipt of a committed card names the
+[approved commands](#approval), so they are visible too. For a private card they are not, and the agent is told not to
+quote them.
 
 The id of a new card is made from its title, so a private card needs another branch name. Its checks are private too,
 so the text only counts them. The local branch is still `tdn/<id>`, and Git writes that name into the message of a
@@ -713,14 +714,12 @@ A rule can block an action only if it meets all of these:
 
 Rules can also be retired. When one no longer earns its cost, it is removed and the reason is recorded.
 
-The first rule blocks unbounded waits; [rules.md](rules.md) has its measured error rate. Closing without
-evidence needs no rule, because `tdn` decides that itself. The next rule is for
-[outbound commands](#unapproved-outbound-commands) that the user did not approve. Destructive commands on the user's own
-computer were a candidate too, and [did not qualify](#what-is-not-blocked).
+The first rule blocks unbounded waits, and the second one [outbound commands](#unapproved-outbound-commands) that the
+user did not approve; [rules.md](rules.md) has their measured error rates. Closing without evidence needs no rule,
+because `tdn` decides that itself. Destructive commands on the user's own computer were a candidate too, and
+[did not qualify](#what-is-not-blocked).
 
 ### Unapproved outbound commands
-
-**Planned.** Nothing in this section works yet.
 
 The rule `unapproved-outbound` blocks a command that changes something outside this computer, unless the user approved
 exactly that command. A task does not need one: `tdn` delivers the work itself, also as a
@@ -741,8 +740,8 @@ cannot be read is allowed.
 
 Only the user can approve, in two places:
 
-- `--allow "<command>"` on `tdn run`, `tdn fix`, `tdn group` and `tdn resume`; repeatable, and only for that one run of
-  `tdn`;
+- `--allow "<command>"` on `tdn run`, `tdn fix` and `tdn resume`, and on the planned `tdn group`; repeatable, and only
+  for that one run of `tdn`;
 - `"allow": ["<command>", ...]` in the user file, for every repository. `--allow` adds to this list.
 
 The agent cannot approve, and neither can a project file: there, `allow` is an error, and so is turning this rule off. A
@@ -773,7 +772,8 @@ blocking the agent from running one would protect nothing. This also holds for c
 runs in any case.
 
 **Approvals do not carry over.** `tdn resume` needs `--allow` again, as it does the limits. In a list or a group,
-`--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt.
+`--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt. If
+only the delivery is left, no agent starts: `tdn` then ignores approvals, and the receipt stays as it was closed.
 
 #### Claude Code's own permissions
 
@@ -792,7 +792,12 @@ replace the text; `{command}` stands for the blocked command. If there are appro
 does not forbid a push that the user approved.
 
 The agent cannot solve this alone. So when a task ends unfinished, `tdn` prints the commands that the rule blocked, and
-the `tdn resume` command that approves them. They are not in the receipt, because they can contain secrets.
+the `tdn resume` command that approves them. One that cannot be approved, because it has several lines or a `*`, is only
+printed. They are not in the receipt, because they can contain secrets.
+
+The hook writes each blocked command to the file `blocked` beside the saved state; `tdn` does not depend on what Claude
+Code reports about refused commands. `tdn` deletes the file when the work on a task stops, for whatever reason, and
+before the work begins, because a `tdn` that was killed leaves it behind.
 
 The receipt gets one line for each approval that the task has had: `- Approved: <command> (command line)` or
 `(user file)`. It says what was approved, not what was run. Receipts are usually committed, so an approval must not
@@ -800,35 +805,8 @@ contain a secret.
 
 #### What the samples show
 
-Measured in December 2026 as in [rules.md](rules.md#how-often-it-is-wrong): Bash commands from the last 30 days of one
-developer's transcripts, each counted once, in two samples with no command in common. A prototype was corrected on the
-first sample only.
-
-| | First sample | Second sample |
-|---|---|---|
-| Transcript files | 8,505 | 8,506 |
-| Commands issued | 492,409 | 498,068 |
-| Different commands | 469,128 | 470,517 |
-| Could not be read | 54 | 47 |
-| Blocked | 3,146 | 3,056 |
-| of these, `git push` | 1,499 | 1,477 |
-| of these, `gh` | 1,713 | 1,650 |
-| Blocked wrongly | 0 | 5 |
-
-A command can contain both, so the two rows add up to more than the total. For every blocked command, the remote or the
-`gh` action was checked, and 60 of each kind in the second sample were read. The 5 wrong ones push to a repository that
-the same command had just created for a test, by the name of its remote. The two exceptions for paths and
-`gh api markdown` come from the first sample.
-
-- **Unapproved attempts are real, but no harm was seen.** That machine has a guard of its own that wants outbound
-  commands to be approved in advance. It refused 206 calls in 165 transcripts because no approval was on record. In
-  8,019 transcripts, the first message told the agent not to push; no push without a later go-ahead was found in them.
-- **Most of these commands were wanted there.** The transcripts are ordinary sessions, in which agents push and open
-  pull requests. In a task that `tdn` runs, each of them would be blocked, and that is the intention.
-- **What it misses.** Of the allowed commands in the first sample that mention a push or a `gh` action, 40 of each were
-  read. They only quoted it, except for one real push, which was started through another program.
-- **An approved command must stand alone.** Only 1,350 of the 6,202 blocked calls held a single command, so the message
-  has to say it.
+[rules.md](rules.md#how-often-it-blocks-wrongly) has the numbers: 6,202 of 939,645 different commands were blocked, 5 of
+them wrongly. The samples behind the table below are the same.
 
 #### What is not blocked
 
@@ -868,7 +846,7 @@ command line.
 | `groups` | planned: `true` turns [task groups](#task-groups) on |
 | `setup` | planned: the command that prepares the working trees of a group before the checks; project file only |
 | `rules` | by rule name: `false` turns a rule off, `{"message": ...}` replaces its text, `{"command": ...}` adds a rule |
-| `allow` | planned: outbound commands that the user [approves](#approval); user file only |
+| `allow` | outbound commands that the user [approves](#approval); user file only |
 
 An added rule is any program that speaks Claude Code's hook protocol, so rules can live in another repository
 and in any language. Only the user file may add one: cloning a repository must not install a hook. The receipt

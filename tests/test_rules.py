@@ -123,14 +123,15 @@ class UnboundedWaitTest(unittest.TestCase):
 class HookTest(unittest.TestCase):
     """The hook as Claude Code starts it: one process, JSON on stdin."""
 
-    def hook(self, stdin, cwd=None, env=None, rules='{"unbounded-wait": null}'):
+    def hook(self, stdin, cwd=None, env=None, messages={"unbounded-wait": None}):
+        given = {"messages": messages, "approved": [], "checks": [], "root": "/", "blocked": "/nowhere/blocked"}
         return subprocess.run(
-            [sys.executable, "-I", str(HOOK), rules], input=stdin, cwd=cwd, env=env,
+            [sys.executable, "-I", str(HOOK), json.dumps(given)], input=stdin, cwd=cwd, env=env,
             capture_output=True, text=True, timeout=20,
         )
 
     def payload(self, command, **options):
-        return json.dumps({"tool_name": "Bash", "tool_input": {"command": command, **options}})
+        return json.dumps({"tool_name": "Bash", "tool_input": {"command": command, **options}, "cwd": "/"})
 
     def assert_denied(self, result, loop=LOOP):
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -147,7 +148,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_a_rule_that_is_not_named_does_not_run(self):
-        result = self.hook(self.payload(LOOP), rules="{}")
+        result = self.hook(self.payload(LOOP), messages={})
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_a_monitor_looks_like_any_other_bash_call(self):
@@ -161,7 +162,10 @@ class HookTest(unittest.TestCase):
         self.assert_denied(self.hook(self.payload(LOOP, timeout=60000, run_in_background=True)))
 
     def test_input_it_cannot_use_is_an_error(self):
-        for stdin in ("", "{", "[]", "{}", '{"tool_input": {}}', '{"tool_input": {"command": 1}}'):
+        for stdin in (
+            "", "{", "[]", "{}", '{"tool_input": {}, "cwd": "/"}', '{"tool_input": {"command": 1}, "cwd": "/"}',
+            '{"tool_input": {"command": "make"}}',
+        ):
             with self.subTest(stdin):
                 result = self.hook(stdin)
                 self.assertEqual((result.returncode, result.stdout), (2, ""))

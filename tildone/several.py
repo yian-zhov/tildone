@@ -2,7 +2,7 @@
 import contextlib
 from dataclasses import replace
 
-from tildone import card, close, config, git, state
+from tildone import approval, card, close, config, git, state
 from tildone.errors import CannotStart
 from tildone.run import (
     branch_exists, carry, check_deps, check_open, enter_repository, find_target, is_private, prepare, refuse_branch,
@@ -16,6 +16,7 @@ def run_several(names, checks, options):
         target, _ = find_target()
         order = in_order(fitting_cards(names, checks))
         print(f"{len(order)} tasks, to be delivered to {target} one after another: {', '.join(order)}.")
+        approval.show(config.load(options, None).approved)
         go_on(state.List(order, target), options, lock)
 
 

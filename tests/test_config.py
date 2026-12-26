@@ -7,6 +7,7 @@ import unittest
 from tests.support import CARD, CHECK, KILL_TDN, WORK, RunTestCase
 
 LOOP = "until test -f done.txt; do sleep 5; done"
+PUSH = "git push origin docs"
 
 
 class ValuesTest(RunTestCase):
@@ -121,25 +122,38 @@ class ConfiguredRulesTest(RunTestCase):
         receipt = self.read(".tildone/receipts/add-out.md")
         return commands, [line for line in receipt.splitlines() if line.startswith("- Rules")]
 
-    def denial(self, command):
+    def denial(self, command, tried=LOOP):
         result = subprocess.run(
             command, shell=True, cwd=self.repo, env=self.env, capture_output=True, text=True,
-            input=json.dumps({"tool_input": {"command": LOOP}}),
+            input=json.dumps({"tool_input": {"command": tried}, "cwd": str(self.repo)}),
         )
         self.assert_exit(result, 0)
         return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_a_built_in_rule_turned_off(self):
         commands, lines = self.finish({"rules": {"unbounded-wait": False}})
+        self.assertIn("TilDone rule unapproved-outbound", self.denial(*commands, tried=f"{LOOP}; {PUSH}"))
+        self.assertNotIn("unbounded-wait", self.denial(*commands, tried=f"{LOOP}; {PUSH}"))
+        self.assertEqual(lines, ["- Rules: unapproved-outbound", "- Rules turned off: unbounded-wait"])
+
+    def test_every_built_in_rule_turned_off(self):
+        commands, lines = self.finish({"rules": {"unbounded-wait": False, "unapproved-outbound": False}})
         self.assertEqual(commands, [])
-        self.assertEqual(lines, ["- Rules: none", "- Rules turned off: unbounded-wait"])
+        self.assertEqual(lines, ["- Rules: none", "- Rules turned off: unbounded-wait, unapproved-outbound"])
 
     def test_the_project_turns_a_rule_on_again(self):
         commands, lines = self.finish(
             {"rules": {"unbounded-wait": False}}, {"rules": {"unbounded-wait": True}}
         )
         self.assertIn("TilDone rule unbounded-wait", self.denial(*commands))
-        self.assertEqual(lines, ["- Rules: unbounded-wait"])
+        self.assertEqual(lines, ["- Rules: unbounded-wait, unapproved-outbound"])
+
+    def test_the_project_turns_the_outbound_rule_on_again(self):
+        commands, lines = self.finish(
+            {"rules": {"unapproved-outbound": False}}, {"rules": {"unapproved-outbound": True}}
+        )
+        self.assertIn("TilDone rule unapproved-outbound", self.denial(*commands, tried=PUSH))
+        self.assertEqual(lines, ["- Rules: unbounded-wait, unapproved-outbound"])
 
     def test_a_message_of_ones_own(self):
         message = "It's \"endless\": {loop}\nUse ${LIMIT} or {}, $(date), caf\u00e9."
@@ -147,14 +161,19 @@ class ConfiguredRulesTest(RunTestCase):
             {"rules": {"unbounded-wait": {"message": message}}}, {"rules": {"unbounded-wait": True}}
         )
         self.assertEqual(self.denial(*commands), message.replace("{loop}", LOOP))
-        self.assertEqual(lines, ["- Rules: unbounded-wait"])
+        self.assertEqual(lines, ["- Rules: unbounded-wait, unapproved-outbound"])
+
+    def test_a_message_of_ones_own_for_the_outbound_rule(self):
+        message = "Not {command}, {loop}."
+        commands, _ = self.finish({"rules": {"unapproved-outbound": {"message": message}}})
+        self.assertEqual(self.denial(*commands, tried=f"make; {PUSH}"), f"Not {PUSH}, {{loop}}.")
 
     def test_an_added_rule(self):
         command = f"{shlex.quote(str(self.temp / 'my rule'))} --strict"
         commands, lines = self.finish({"rules": {"mine": {"command": command}}})
         self.assertEqual(commands[1:], [command])
         self.assertIn("TilDone rule unbounded-wait", self.denial(commands[0]))
-        self.assertEqual(lines, ["- Rules: unbounded-wait, mine"])
+        self.assertEqual(lines, ["- Rules: unbounded-wait, unapproved-outbound, mine"])
 
 
 class ResumedConfigTest(RunTestCase):
@@ -171,7 +190,8 @@ class ResumedConfigTest(RunTestCase):
                 self.wait_for(self.unlocked, "the agent to end")
                 self.assert_done(self.resume(steps=[WORK]))
                 self.assertEqual(self.settings(1)["hooks"], self.settings(0)["hooks"])
-                self.assertIn("- Rules: unbounded-wait\n- Fin", self.read(".tildone/receipts/add-out.md"))
+                receipt = self.read(".tildone/receipts/add-out.md")
+                self.assertIn("- Rules: unbounded-wait, unapproved-outbound\n- Fin", receipt)
                 self.git("reset", "-q", "--hard", self.base)
                 shutil.rmtree(self.repo / ".tildone")
                 (self.temp / "calls").unlink()
@@ -180,7 +200,8 @@ class ResumedConfigTest(RunTestCase):
         self.assert_exit(self.tdn("Add out", "--check", CHECK, "--attempts", "1", steps=["true"]), 1)
         self.configure({"rules": {"unbounded-wait": False}})
         self.assert_done(self.resume(steps=[WORK]))
-        self.assertEqual(self.settings(1)["hooks"]["PreToolUse"], [])
+        self.assertIn("unbounded-wait", json.dumps(self.settings(0)["hooks"]))
+        self.assertNotIn("unbounded-wait", json.dumps(self.settings(1)["hooks"]))
         self.assertIn("- Rules turned off: unbounded-wait\n", self.read(".tildone/receipts/add-out.md"))
 
     def test_the_users_own_edit_of_the_project_file_is_left_alone(self):
@@ -212,6 +233,12 @@ class InvalidTest(RunTestCase):
             ({"rules": {"mine": {"command": " "}}}, "rules.mine.command"),
             ({"rules": {"mine": {"command": ["true"]}}}, "rules.mine.command"),
             ({"rules": {"mine": False}}, "rules.mine"),
+            ({"rules": {"unapproved-outbound": {"message": "Not {loop}."}}}, "rules.unapproved-outbound.message"),
+            ({"allow": PUSH}, "allow"),
+            ({"allow": [1]}, "allow"),
+            ({"allow": [" "]}, "allow"),
+            ({"allow": ["git push origin *"]}, "allow"),
+            ({"allow": ["git push\ngit push"]}, "allow"),
         ], "user")
 
     def test_the_project_file(self):
@@ -228,6 +255,8 @@ class InvalidTest(RunTestCase):
             ({"checks": [1]}, "checks"),
             ({"checks": ["true\nfalse"]}, "checks"),
             ({"checks": [""]}, "checks"),
+            ({"allow": [PUSH]}, "allow"),
+            ({"allow": []}, "allow"),
         ], "project")
 
     def test_the_rules_of_the_project_file(self):
@@ -240,6 +269,7 @@ class InvalidTest(RunTestCase):
             ({"rules": {"unbounded-wait": {"text": "{loop}"}}}, "rules.unbounded-wait.text"),
             ({"rules": {"unbounded-wait": {"message": "Stop."}}}, "rules.unbounded-wait.message"),
             ({"rules": {"unbounded-wait": {"message": 1}}}, "rules.unbounded-wait.message"),
+            ({"rules": {"unapproved-outbound": False}}, "rules.unapproved-outbound"),
         ], "project")
 
     def test_the_project_file_holds_only_built_in_rules(self):

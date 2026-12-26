@@ -3,7 +3,7 @@ import os
 import shutil
 from dataclasses import replace
 
-from tildone import agent, card, close, config, git, judge, pull_request, receipt, reproduction, state, work
+from tildone import agent, approval, card, close, config, git, judge, pull_request, receipt, reproduction, state, work
 from tildone.errors import CannotStart
 from tildone.terminal import confirmed
 
@@ -25,6 +25,7 @@ def run(request, checks, options, fix=False, expected=None, repro=None, pr=False
         card_id = found.id if found else card.new_id(card.new_title(request), taken_ids())
         place = pull_request.prepare(card_id, target, is_private(card_id)) if pr else None
         found = found or new_card(card_id, request, checks, repro, settings, lock, fix)
+        approval.show(settings.approved)
         task = prepare(found, target, base, settings, fix, expected, repro)
         close.clean_up(carry(replace(task, place=place), settings, lock))
 
@@ -47,7 +48,7 @@ def prepare(found, target, base, settings, fix=False, expected=None, repro=None)
     project = None if settings.project is None else settings.project.decode("utf-8")
     return state.Task(
         active, target, base, private, before, known, project,
-        fix=fix, expected=expected, reproduction=shown,
+        fix=fix, expected=expected, reproduction=shown, approved=settings.approved,
     )
 
 

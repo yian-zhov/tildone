@@ -1,7 +1,7 @@
 """Continue an interrupted task from what the repository holds now, not from what the last run said."""
 from dataclasses import replace
 
-from tildone import card, close, config, git, state, work
+from tildone import approval, card, close, config, git, state, work
 from tildone.errors import CannotStart, NotDone
 from tildone.run import branch_exists, enter_repository, refuse_dirty
 from tildone.several import card_on, deliver, go_on, watched
@@ -13,13 +13,19 @@ def resume(card_id, options):
         todo = state.load_list()
         task = find(card_id, todo)
         if task is None:
+            show_approved(options)
             resume_list(todo, card_id, options, lock)
             return
         task = current(task)
-        if not is_closed(task):
+        if not is_closed(task):  # otherwise no agent starts, so an approval has no use
+            show_approved(options)
             switch_to(task)
             task = carry_on(task, options, lock)
         close.clean_up(task)
+
+
+def show_approved(options):
+    approval.show(config.load(options, None).approved)  # a project file cannot approve anything
 
 
 def resume_list(todo, first, options, lock):
@@ -45,6 +51,7 @@ def resume_list(todo, first, options, lock):
 def carry_on(task, options, lock):
     """Judge the branch as it is now, and work on it until the task is delivered."""
     settings = load_settings(task, options)
+    task = replace(task, approved=tuple(dict.fromkeys([*task.approved, *settings.approved])))
     with work.kept_open(task):
         check_reproduction(task)
         start = recover(task)

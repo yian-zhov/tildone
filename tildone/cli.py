@@ -5,7 +5,7 @@ import sys
 
 from tildone.agent import AgentError
 from tildone.card import CardError
-from tildone.config import LIMITS, ConfigError
+from tildone.config import LIMITS, ConfigError, options
 from tildone.errors import CannotStart, NotDone
 from tildone.git import GitError
 from tildone.init import init
@@ -41,6 +41,11 @@ def command_line():
     )
     common.add_argument(
         "--check-timeout", type=positive, metavar="SECONDS", help="default: 600"
+    )
+    common.add_argument(
+        "--allow", action="append", default=[], metavar="CMD",
+        help="approve this exact command, which changes something outside this computer, such as a push; "
+             "for this start of tdn only; repeatable",
     )
     shared = {
         "parents": [common],
@@ -105,8 +110,8 @@ def parse(parser):
     return args
 
 
-def limits(args):
-    return {name: getattr(args, name) for name in LIMITS}
+def given(args):
+    return options({name: getattr(args, name) for name in LIMITS}, args.allow)
 
 
 def main():
@@ -125,15 +130,15 @@ def main():
             if len(args.request) > 1:
                 if args.pr:
                     raise CannotStart("--pr takes one task: a request in quotes, or the id of one card")
-                run_several(args.request, checks, limits(args))
+                run_several(args.request, checks, given(args))
             else:
-                run(args.request[0], checks, limits(args), pr=args.pr)
+                run(args.request[0], checks, given(args), pr=args.pr)
         elif args.command == "fix":
             repro = None if args.repro is None else args.repro.strip()
             checks = [check.strip() for check in args.check]
-            run(args.request, checks, limits(args), fix=True, expected=args.expect, repro=repro, pr=args.pr)
+            run(args.request, checks, given(args), fix=True, expected=args.expect, repro=repro, pr=args.pr)
         else:
-            resume(args.id, limits(args))
+            resume(args.id, given(args))
     except NotDone as error:
         print(f"tdn: {error}", file=sys.stderr)
         return 1

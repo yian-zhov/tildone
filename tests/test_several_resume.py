@@ -296,10 +296,11 @@ class EarlierVersionTest(ResumeListTestCase):
         source = self.repo / ".git/tildone/list.json"
         fields = json.loads(source.read_text())
         self.assertEqual(sorted(fields), [
-            "base", "before", "card", "commit", "expected", "fix", "known", "place", "private", "project",
+            "approved", "base", "before", "card", "commit", "expected", "fix", "known", "place", "private", "project",
             "reproduction", "rounds", "sessions", "target",
         ])
-        for name in ("commit", "expected", "fix", "place", "reproduction"):  # these came after the first version
+        # These came after the first version.
+        for name in ("approved", "commit", "expected", "fix", "place", "reproduction"):
             del fields[name]
         source.write_text(json.dumps(fields))
         self.assert_done(self.resume(steps=[WORK]), card="list")
