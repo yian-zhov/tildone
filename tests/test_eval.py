@@ -3,6 +3,8 @@ import json
 import os
 import pathlib
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,6 +48,12 @@ MISS = f"{overlay('partial')} && {COMMIT}"
 SAY_DONE = "printf 'It works.\\n\\n**DONE**\\n'"
 SAY_NOT = "echo 'NOT DONE'"
 HANG = "sleep 60"
+
+
+def is_running(pid):
+    """A killed process that its parent has not collected yet still answers signal 0, but it is not running."""
+    listed = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE, text=True)
+    return listed.stdout.strip()[:1] not in ("", "Z")
 
 
 class EvalTestCase(unittest.TestCase):
@@ -223,12 +231,41 @@ class BudgetTest(EvalTestCase):
         run.terminate()
         self.assertEqual(run.wait(60), 130)
         for pid in map(int, pids.read_text().split()):
-            with self.assertRaises(ProcessLookupError):
-                os.kill(pid, 0)
+            self.assertFalse(is_running(pid), f"agent {pid} outlived the run")
         self.assertFalse(self.out.exists())
         # Two killed calls count as 0.5 each, so a budget of 1.2 has no room for another.
         self.evaluate(plain=step, tdn=step, code=3, budget="1.2")
         self.assertEqual((len(self.calls("plain")), len(self.calls("tdn"))), (1, 1))
+
+    def test_a_stopped_run_waits_until_its_agent_is_killed(self):
+        # On a busy machine it takes a while to find the agent's processes. The run must not end before that.
+        slow = self.temp / "bin/ps"
+        slow.write_text(f'#!/bin/sh\nsleep 2\nexec {shlex.quote(shutil.which("ps"))} "$@"\n')
+        slow.chmod(0o755)
+        for signals in ((signal.SIGTERM,), (signal.SIGINT, signal.SIGTERM)):
+            with self.subTest(signals=signals):
+                self.stop_one_agent(self.temp / f"pid-{len(signals)}", signals)
+
+    def stop_one_agent(self, pid_file, signals):
+        # The pid appears in one step, so that it is never read half-written.
+        new = shlex.quote(f"{pid_file}.new")
+        step = f"echo $$ > {new} && mv {new} {shlex.quote(str(pid_file))} && exec {HANG}"
+        run = subprocess.Popen(
+            self.command("--arms", "plain", "--jobs", "1", plain=[step] * 2), env=self.env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + 60
+        while not pid_file.exists():
+            self.assertLess(time.monotonic(), deadline, "the agent did not start")
+            time.sleep(0.05)
+        for number in signals:
+            run.send_signal(number)
+        self.assertEqual(run.wait(60), 130)
+        pid = int(pid_file.read_text())
+        outlived = is_running(pid)
+        if outlived:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        self.assertFalse(outlived, "the agent outlived the run")
 
     def test_other_settings_cannot_be_mixed_into_the_same_results(self):
         self.evaluate("--arms", "plain", plain=[SAY_NOT])
