@@ -3,7 +3,7 @@ import contextlib
 import uuid
 from dataclasses import replace
 
-from tildone import agent, card, close, git, judge, reproduction, state
+from tildone import agent, blocked, card, close, git, judge, reproduction, state
 from tildone.errors import CannotContinue, NotDone
 
 
@@ -50,9 +50,9 @@ def finish(task, start, settings, lock, problems=()):
     `problems` are those that resume found in the first step.
     """
     if task.reproducing:
-        task = work(task, start, agent.prompt(task, problems), settings, lock)
+        task = work(task, start, agent.prompt(task, problems, settings.approved), settings, lock)
         problems = ()
-    return work(task, start, agent.prompt(task, problems), settings, lock)
+    return work(task, start, agent.prompt(task, problems, settings.approved), settings, lock)
 
 
 def work(task, start, prompt, settings, lock):
@@ -79,17 +79,31 @@ def kept_open(task):
     """If the work stops early, leave an active card and say how to continue."""
     where = f"The work is on branch {task.branch} and not in {task.target}."
     how = f"To continue: tdn resume {task.card.id}"
+    log = state.blocked_path()
+    log.unlink(missing_ok=True)
     try:
         yield
     except (NotDone, agent.AgentError, git.GitError, OSError) as error:
         restore_card(task)
         if isinstance(error, CannotContinue):
             raise NotDone(f"{error}\n\nNot done. {where}") from error
-        raise NotDone(f"{error}\n\nNot done. {where}\n{how}") from error
+        raise NotDone(f"{error}\n\nNot done. {where}\n{how}{blocked_note(task, log)}") from error
     except KeyboardInterrupt:
         restore_card(task)
-        print(f"Interrupted. {where}\n{how}")
+        print(f"Interrupted. {where}\n{how}{blocked_note(task, log)}")
         raise
+    finally:
+        log.unlink(missing_ok=True)
+
+
+def blocked_note(task, log):
+    """Only the user can approve what the agent was refused, so name it, and say how."""
+    commands = blocked.read(log)
+    if not commands:
+        return ""
+    options = blocked.options(commands)
+    how = f"\nTo continue and approve them: tdn resume {task.card.id}{options}" if options else ""
+    return f"\n\n{blocked.note(commands)}{how}"
 
 
 def restore_card(task):

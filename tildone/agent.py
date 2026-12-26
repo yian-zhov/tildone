@@ -1,10 +1,12 @@
 """Start Claude Code and read its answer. Nothing it says counts as evidence."""
 import json
+import os
 import pathlib
 import shlex
 import sys
+import textwrap
 
-from tildone import process
+from tildone import process, state
 
 # One line with at least one visible character and no control characters. Claude Code validates its answer
 # against this, so the model can correct a bad command. No lookaround: not every validator supports it.
@@ -38,8 +40,11 @@ the bug fixed. So propose commands that pass now, before that test exists, and t
 RULES = """Rules:
 - Commit all of the work to the current branch, and leave no uncommitted or untracked files.
 - Do not change anything in .tildone/.
-- Do not switch branches and do not push.
+- Do not switch branches and do not push.{approved}
 """
+APPROVED = """ The user approved only these exceptions. Run one only if the task
+  needs it, alone, exactly as it is written here and from the repository root:
+{commands}"""
 WORK = """Do the task below in this repository.
 
 {body}
@@ -109,13 +114,18 @@ class AgentError(Exception):
     pass
 
 
-def first_prompt(card):
-    return WORK.format(body=card.body or card.title, checks=bullets(card.done_when))
+def first_prompt(card, approved=()):
+    return WORK.format(body=card.body or card.title, checks=bullets(card.done_when), approved=exceptions(approved))
 
 
-def prompt(task, problems):
+def exceptions(approved):
+    commands = dict.fromkeys(command for command, _ in approved)
+    return APPROVED.format(commands=textwrap.indent(bullets(commands), "  ")) if commands else ""
+
+
+def prompt(task, problems, approved):
     """What a new session gets for the step that the task is in. `problems` are those that resume found."""
-    text = reproduce_prompt(task) if task.reproducing else first_prompt(task.card)
+    text = reproduce_prompt(task, approved) if task.reproducing else first_prompt(task.card, approved)
     if task.reproduction:
         text += shown_prompt(task.reproduction)
     if task.place and task.private:
@@ -123,11 +133,12 @@ def prompt(task, problems):
     return text + (CONTINUE.format(problems="\n\n".join(problems)) if problems else "")
 
 
-def reproduce_prompt(task):
+def reproduce_prompt(task, approved):
     return REPRODUCE.format(
         body=task.card.body or task.card.title,
         checks=bullets(check for check, old in zip(task.card.done_when, task.before) if old.ok),
         expected="" if task.expected is None else EXPECTED.format(text=task.expected),
+        approved=exceptions(approved),
     )
 
 
@@ -160,8 +171,9 @@ def propose(request, timeout, lock, fix):
 
 
 def work(prompt, session, first, checks, settings, lock):
-    allow = ["Bash(git add *)", "Bash(git commit *)", *(f"Bash({check})" for check in checks)]
-    hooks = [{"type": "command", "command": command} for command in rule_commands(settings)]
+    approved = [command for command, _ in settings.approved]
+    allow = ["Bash(git add *)", "Bash(git commit *)", *(f"Bash({command})" for command in [*checks, *approved])]
+    hooks = [{"type": "command", "command": command} for command in rule_commands(settings, approved, checks)]
     claude_settings = {
         "permissions": {"allow": allow},
         "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": hooks}] if hooks else []},
@@ -174,11 +186,15 @@ def work(prompt, session, first, checks, settings, lock):
     call(prompt, options, settings.agent_timeout, lock)
 
 
-def rule_commands(settings):
+def rule_commands(settings, approved, checks):
     commands = list(settings.commands.values())
     if settings.messages:
+        given = {
+            "messages": settings.messages, "approved": approved, "checks": checks,
+            "root": os.getcwd(), "blocked": str(state.blocked_path()),
+        }
         # By path and with -I, not -m: the working directory is the user's, and may hold modules of the same name.
-        built_in = [sys.executable, "-I", str(HOOK), json.dumps(settings.messages)]
+        built_in = [sys.executable, "-I", str(HOOK), json.dumps(given)]
         commands.insert(0, shlex.join(built_in))
     return commands
 

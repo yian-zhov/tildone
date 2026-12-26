@@ -33,6 +33,7 @@ class Task:
     reproduction: Optional[Reproduction] = None  # None until it is confirmed
     place: Optional[Place] = None  # where the pull request goes; None: the target gets the work directly
     commit: Optional[str] = None  # what the pull request must hold, once every check has passed
+    approved: tuple = ()  # every approval that a run of this task had, for the receipt only
 
     @property
     def branch(self):
@@ -57,6 +58,11 @@ def directory():
 
 def path(card_id):
     return directory() / f"{card_id}.json"
+
+
+def blocked_path():
+    """Where the hook writes the outbound commands that it blocks. Not a .json file, like the list."""
+    return directory() / "blocked"
 
 
 def saved_ids():
@@ -97,6 +103,8 @@ def load(card_id):
             "sessions": tuple(fields["sessions"]),
             "reproduction": load_reproduction(fields.get("reproduction")),
             "place": fields.get("place") and Place(**fields["place"]),
+            # A task that an earlier version saved has none.
+            "approved": tuple((command, source) for command, source in fields.get("approved", ())),
         })
     except (OSError, ValueError, TypeError, KeyError, card.CardError) as error:
         raise StateError(f"cannot read the saved state {source}: {error!r}") from error

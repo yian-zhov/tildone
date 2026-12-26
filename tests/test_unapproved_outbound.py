@@ -138,7 +138,7 @@ class OutboundTest(unittest.TestCase):
         self.assertNotIn("make", message)
         self.assertIn("another form", message)
         self.assertIn("commit", message)
-        self.assertNotIn("approved only", message)
+        self.assertNotIn("are approved", message)
 
     def test_the_message_names_the_approved_commands(self):
         message = self.check("git push --force origin docs", None, [PUSH, "gh pr create --fill"])

@@ -21,6 +21,7 @@ class Command:
 
     def __init__(self, words, negated=False):
         self.words = words
+        self.text = ""  # the same with its quotes and redirections, and one space between two parts
         self.negated = negated
         self.stdin = None  # the body of a heredoc
 
@@ -174,10 +175,13 @@ class Reader:
                 if stop:
                     raise Unreadable(f"no {stop}")
                 return words
+            start = self.at
             if not self.redirect(command):
                 words.append(self.word())
                 if words[-1] == stop:
                     return words
+            if command:
+                command.text = f"{command.text} {self.text[start:self.at]}".lstrip()
 
     def condition(self):
         """Read the inside of [[ ]], where < > ( ) && and || do not divide commands."""

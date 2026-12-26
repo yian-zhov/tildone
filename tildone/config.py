@@ -4,8 +4,8 @@ import os
 import pathlib
 from dataclasses import dataclass
 
-from tildone import card
-from tildone.rules import RULES
+from tildone import approval, card
+from tildone.rules import OUTBOUND, PLACEHOLDERS, RULES
 
 PROJECT = pathlib.Path(".tildone/config.json")
 LIMITS = {"attempts": 3, "agent_timeout": 3600, "check_timeout": 600}
@@ -13,6 +13,17 @@ LIMITS = {"attempts": 3, "agent_timeout": 3600, "check_timeout": 600}
 
 class ConfigError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Options:
+    """What the user says in one start of tdn.
+
+    The user file is read only once, so an agent that changes it approves nothing for a later card.
+    """
+    limits: dict  # by name; None: not given on the command line
+    allow: tuple  # commands that the command line approves
+    user: bytes  # the user file, or None
 
 
 @dataclass(frozen=True)
@@ -24,24 +35,32 @@ class Config:
     messages: dict  # built-in rules that are on: name -> the user's text, or None
     commands: dict  # rules the user added: name -> shell command
     turned_off: tuple  # built-in rules that are off
+    approved: tuple  # each outbound command that the user approved, with where that was
     project: bytes  # the project file as the agent must leave it, or None
 
 
-def load(options, project):
-    """Merge the user file, the content of a project file or None, and the limits from the command line.
+def options(limits, allow):
+    """Read the user file, and check the approvals of the command line."""
+    for command in allow:
+        if approval.problem(command):
+            raise ConfigError(f"--allow: {approval.problem(command)}")
+    return Options(limits, tuple(command.strip() for command in allow), read(user_path()))
 
-    A limit that the command line did not give is None in `options`.
-    """
-    layers = [(user_path(), read(user_path())), (PROJECT, project)]
-    values = {**LIMITS, "checks": (), "rules": {name: True for name in RULES}}
+
+def load(options, project):
+    """Merge the user file, the content of a project file or None, and the command line."""
+    layers = [(user_path(), options.user), (PROJECT, project)]
+    values = {**LIMITS, "checks": (), "allow": (), "rules": {name: True for name in RULES}}
     for path, data in layers:
         if data is not None:
             try:
                 merge(values, parse(data), is_user=path != PROJECT)
             except (ValueError, card.CardError) as error:
                 raise ConfigError(f"{path}: {error}") from error
-    values.update((name, value) for name, value in options.items() if value is not None)
+    values.update((name, value) for name, value in options.limits.items() if value is not None)
     rules = values.pop("rules")
+    approved = [(command, "user file") for command in values.pop("allow")]
+    approved += [(command, "command line") for command in options.allow]
     on = {name: value for name, value in rules.items() if value is not False}
     return Config(
         **values,
@@ -49,6 +68,7 @@ def load(options, project):
                   for name, value in on.items() if name in RULES},
         commands={name: value["command"] for name, value in on.items() if name not in RULES},
         turned_off=tuple(name for name in RULES if name not in on),
+        approved=tuple(dict.fromkeys(approved)),
         project=project,
     )
 
@@ -92,6 +112,10 @@ def merge(values, layer, is_user):
             if is_user:
                 raise ValueError("checks: only a project file may list checks")
             values[name] = checks(value)
+        elif name == "allow":
+            if not is_user:
+                raise ValueError("allow: only the user file may approve commands")
+            values[name] = allowed(value)
         elif name == "rules":
             if not isinstance(value, dict):
                 raise ValueError("rules: must be an object with a rule's name for each key")
@@ -109,6 +133,15 @@ def checks(value):
     return tuple(value)
 
 
+def allowed(value):
+    if not isinstance(value, list):
+        raise ValueError("allow: must be a list of commands")
+    for command in value:
+        if approval.problem(command):
+            raise ValueError(f"allow: {approval.problem(command)}")
+    return tuple(command.strip() for command in value)
+
+
 def merge_rule(rules, name, setting, is_user):
     key = f"rules.{name}"
     if not is_user and name not in RULES:
@@ -121,13 +154,15 @@ def merge_rule(rules, name, setting, is_user):
             raise ValueError(f"{key}.{kind}: unknown key")
         if name not in RULES:
             raise ValueError(f"{key}: only a built-in rule ({', '.join(RULES)}) can have a message")
-        if not isinstance(text, str) or "{loop}" not in text:
-            raise ValueError(f"{key}.message: must be text with {{loop}} where the loop belongs")
+        if not isinstance(text, str) or PLACEHOLDERS[name] not in text:
+            raise ValueError(f"{key}.message: must be text with {PLACEHOLDERS[name]} for what is blocked")
         return setting
     if not isinstance(setting, bool):
         raise ValueError(f'{key}: must be true, false, {{"message": ...}} or {{"command": ...}}')
     if name not in rules:
         raise ValueError(f"{key}: there is no such rule")
+    if name == OUTBOUND and not setting and not is_user:
+        raise ValueError(f"{key}: only the user file may turn this rule off")
     if setting and rules[name] is not False:
         return rules[name]  # already on, perhaps with the user's own message or command
     return setting

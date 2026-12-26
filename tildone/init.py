@@ -14,7 +14,7 @@ def init(checks, private):
     with state.lock():
         if config.PROJECT.exists():
             raise CannotStart(f"{config.PROJECT} already exists; edit it instead")
-        settings = config.load({}, None)
+        settings = config.load(config.options({}, ()), None)
         head = git.head()
         if private:
             refuse_tracked()

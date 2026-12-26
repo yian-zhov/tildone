@@ -1,14 +1,9 @@
 """Block a shell loop that sleeps and has no upper bound. docs/rules.md says what counts as a bound."""
 import re
 
-from tildone.rules import shell
+from tildone.rules import launch, shell
 
-SHELLS = {"bash", "sh", "zsh", "dash"}
-WRAPPERS = {"builtin", "caffeinate", "command", "env", "exec", "nice", "nohup", "setsid"}
-TIMEOUTS = {"timeout", "gtimeout"}
 TESTS = {"[", "[[", "((", "test"}
-ASSIGNMENT = re.compile(r"\w+\+?=.*", re.S)
-ZERO = re.compile(r"[0.]+[smhd]?")
 LIMIT = re.compile(r"(?<!\S)-(?:lt|le|gt|ge)(?!\S)|\(\(.*[<>].*", re.S)
 COMPARISON = re.compile(r"(?<!\S)(?:-(?:lt|le|gt|ge|eq|ne)|==?|!=)(?!\S)|\(\(.*[<>=].*", re.S)
 OUTPUT = re.compile(r"\$\((?!\()")
@@ -54,7 +49,7 @@ def find(text):
         if loop.kind in ("while", "until") and sleeps(commands, loop) and not bounded(commands, loops, loop):
             return loop.text
     for command in commands:
-        inner = shell_text(command)
+        inner = None if launch.unwrap(command.words)[1] else launch.shell_text(command)
         found = inner and find(inner)
         if found:
             return found
@@ -110,46 +105,4 @@ def name(command):
 
 
 def program(command):
-    return unwrap(command.words)[0]
-
-
-def unwrap(words):
-    """Return the words from the program's name on, and whether a time limit applies to it."""
-    limited = False
-    while words:
-        first = words[0].rsplit("/", 1)[-1]
-        if first in TIMEOUTS:
-            words = options(words[1:], ("-k", "-s", "--kill-after", "--signal"))
-            limited = limited or bool(words) and not ZERO.fullmatch(words[0])
-            words = words[1:]
-        elif first in WRAPPERS:
-            words = options(words[1:], ())
-        elif ASSIGNMENT.fullmatch(words[0]):
-            words = words[1:]
-        else:
-            return [first, *words[1:]], limited
-    return [], limited
-
-
-def options(words, with_value):
-    """Skip leading options, and the value after those that take one."""
-    while words and words[0].startswith("-"):
-        words = words[2 if words[0] in with_value else 1:]
-    return words
-
-
-def shell_text(command):
-    """Return the text the command makes a shell run without a time limit: `bash -c TEXT` or a heredoc."""
-    words, limited = unwrap(command.words)
-    if limited or not words or words[0] not in SHELLS:
-        return None
-    given = False
-    words = iter(words[1:])
-    for word in words:
-        if re.fullmatch(r"[-+][A-Za-z]+", word):
-            given = given or "c" in word
-            if "o" in word:
-                next(words, None)  # the name of a shell option
-        elif not word.startswith("-"):
-            return word if given else None  # otherwise the word names a script file
-    return command.stdin
+    return launch.unwrap(command.words)[0]
