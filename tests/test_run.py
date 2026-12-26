@@ -449,11 +449,19 @@ class IntakeTest(RunTestCase):
         for name, text in cards.items():
             self.write(f".tildone/tasks/{name}.md", text)
         for name, message in {
-            "active": "tdn resume active", "waiting": "active", "orphan": "nowhere", "misnamed": "id"
+            "active": "status is active", "waiting": "waiting: depends on active, which is active",
+            "orphan": "orphan: depends on nowhere", "misnamed": "id",
         }.items():
             with self.subTest(name):
                 self.assert_refused(self.tdn(name, steps=[WORK]), message)
         self.assert_refused(self.tdn("ready", "--check", "true", steps=[WORK]), "--check")
+
+    def test_an_active_card_without_a_branch_is_not_sent_to_resume(self):
+        self.write(".tildone/tasks/mine.md", CARD.format(id="mine", status="active", deps=""))
+        result = self.tdn("mine", steps=[WORK])
+        self.assert_refused(result, "set its status back to open in .tildone/tasks/mine.md")
+        self.assertNotIn("tdn resume", result.stderr)  # it would find nothing to resume
+        self.assert_refused(self.resume("mine"), "no saved state")
 
     def test_a_new_card_avoids_taken_names(self):
         self.write(".tildone/tasks/add-out.md", CARD.format(id="add-out", status="done", deps=""))

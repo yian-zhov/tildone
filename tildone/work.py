@@ -45,11 +45,14 @@ def settle_reproduction(task, commit, results, problems):
 
 
 def finish(task, start, settings, lock, problems=()):
-    """Take the steps that are left. `problems` are those that resume found in the first of them."""
+    """Take the steps that are left, and return the task as it is then.
+
+    `problems` are those that resume found in the first step.
+    """
     if task.reproducing:
         task = work(task, start, agent.prompt(task, problems), settings, lock)
         problems = ()
-    work(task, start, agent.prompt(task, problems), settings, lock)
+    return work(task, start, agent.prompt(task, problems), settings, lock)
 
 
 def work(task, start, prompt, settings, lock):
@@ -74,7 +77,7 @@ def work(task, start, prompt, settings, lock):
 @contextlib.contextmanager
 def kept_open(task):
     """If the work stops early, leave an active card and say how to continue."""
-    where = f"tdn did not change {task.target}; the work is on branch {task.branch}."
+    where = f"The work is on branch {task.branch} and not in {task.target}."
     how = f"To continue: tdn resume {task.card.id}"
     try:
         yield

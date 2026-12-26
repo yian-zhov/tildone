@@ -2,8 +2,8 @@
 
 **Coding agents that work til it's done, and prove it.**
 
-> Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks.
-> [docs/design.md](docs/design.md) describes the whole first version.
+> Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks,
+> also when `tdn run` gets several cards. [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
 "started" and "done": it runs the checks itself, keeps a record of the result, and continues work that was
@@ -67,8 +67,8 @@ tdn run "Add CSV export" --check "python3 -m unittest discover -s tests"
 Repeat `--check` for several checks. They are added to the checks in `.tildone/config.json`. If there are none
 in either place, the agent proposes some and you accept or refuse them. An existing card keeps its own checks.
 To run an open card that already exists, give its id: `tdn run add-csv-export`. A single word in that form is
-always read as an id, so describe a new request in more than one word. `tdn run --help` lists the limits on
-rounds and time.
+always read as an id, so describe a new request in more than one word, in quotes. `tdn run --help` lists the
+limits on rounds and time.
 
 **It runs with your permissions.** `tdn` starts Claude Code with file edits, `git add`, `git commit` and your
 checks allowed in advance, on top of your own Claude Code settings. The checks you give or accept are
@@ -87,6 +87,60 @@ branch, which is left checked out. Continue it with `tdn resume`, or delete the 
 **To keep cards and receipts private,** use `tdn init --private`, or add `.tildone/` to `.git/info/exclude`
 yourself. `tdn` then writes the same files and never commits them. Receipts leave out command output, because it
 can contain secrets.
+
+## Run several tasks
+
+Several arguments are the ids of cards, which run one after another. `tdn run "<request>"` writes one card and starts
+it at once, so write the cards of a list yourself. Each one is a file in `.tildone/tasks/`, named after its `id`.
+This is `.tildone/tasks/add-csv-export.md`:
+
+```markdown
+---
+id: add-csv-export
+title: Add CSV export
+status: open
+deps:
+- split-report-module
+done_when:
+- python3 -m unittest discover -s tests
+---
+
+`python3 -m report --csv` prints the same rows as the text report, after a line with the column names.
+Add tests for a value that contains a comma or a quote.
+```
+
+- All five fields are needed. An `id` may hold only `a-z`, `0-9` and `-`.
+- `deps` lists the ids that must be done first. Without any, leave `deps:` alone on its line.
+- `done_when` lists the checks, at least one. The `checks` in `.tildone/config.json` are not added to a card that
+  already exists, so repeat them.
+- The text below the fields is what the agent gets. Without it, the agent gets the title.
+
+You can commit the cards first, but need not. Then name them:
+
+```bash
+tdn run add-csv-export split-report-module
+```
+
+`tdn` looks at the whole list before it starts and refuses it if one card does not fit: every card must be `open`, and
+every dependency must be `done` or on the list. It prints the order: each card comes after those it depends on, and
+otherwise in the order that you gave. Here `split-report-module` runs first. Each card is a run as above, with its own
+branch and receipt, and is delivered to your branch before the next one starts. You are asked nothing on the way.
+
+**The first card that is not finished stops the list.** The cards before it stay delivered, its own work stays on its
+task branch, and `tdn` prints which cards are left. `tdn resume` finishes that card and goes on with the others. If you
+delete the task branch, `tdn resume` starts the card again. Two kinds of card need you first: set a private card back to
+`open`, and write a card that was never committed again, because its only copy was on that branch.
+
+**If a card that is still to come changes during the work,** `tdn` stops and names the file. The agent might have
+marked it `done` or changed its checks. Read it, then use `tdn resume`.
+
+**To drop a list,** delete the file that remembers it. No card and no branch changes:
+
+```bash
+rm "$(git rev-parse --absolute-git-dir)/tildone/list"
+```
+
+A new list cannot start before the earlier one is finished or dropped. `tdn run` and `tdn fix` with one task can.
 
 ## Fix a bug
 
@@ -124,7 +178,7 @@ description. A wrong test that was confirmed cannot be changed later; start agai
 ## Resume
 
 ```bash
-tdn resume              # the only unfinished task
+tdn resume              # the only unfinished task or list
 tdn resume add-csv-export
 ```
 
@@ -139,6 +193,8 @@ judges the repository as it is now:
   task branch as a test for the bug, and may ask you again.
 - If the work was already delivered, it only cleans up. If someone merged the task branch before the checks
   passed, it says so and changes nothing.
+- For a list of tasks, it finishes the interrupted card first and then starts the ones that are left, from your branch
+  as it is now. A card that is `done` by then is skipped. The id of any card on the list stands for the whole list.
 
 **If your branch moved** in the meantime, `tdn` does not deliver work that was never checked together with the
 new commits. Merge your branch into the task branch and resume:

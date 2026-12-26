@@ -19,28 +19,38 @@ def run(request, checks, options, fix=False, expected=None, repro=None):
         settings = config.load(options, config.read(config.PROJECT))
         target, base = find_target()
         found = existing_card(request, checks, repro) or new_card(request, checks, repro, settings, lock, fix)
-        active = replace(found, status="active")
-        private = is_private(found.id)
-        print(f"Task {found.id}, to be delivered to {target}. Checks before any work:")
-        before, known = judge.run_first(active.done_when, settings.check_timeout, (target, base))
-        shown = None
-        if repro is not None:
-            shown = reproduction.from_command(repro, expected, active.done_when, before, base)
-        elif fix and not any(result.ok for result in before):
-            raise CannotStart("every check already fails before any work, so none of them can show the bug")
-        elif not fix and receipt.is_weak(before):
-            print(f"Note: {receipt.WEAK}")
-        own = str(card.path(found.id))
-        known = frozenset(entry for entry in known if entry[3:] != own)
-        project = None if settings.project is None else settings.project.decode("utf-8")
-        task = state.save(state.Task(
-            active, target, base, private, before, known, project,
-            fix=fix, expected=expected, reproduction=shown,
-        ))
-        git.run("switch", "--quiet", "--create", task.branch, base)
-        with work.kept_open(task):
-            work.finish(task, close.start(task), settings, lock)
-        close.clean_up(task)
+        task = prepare(found, target, base, settings, fix, expected, repro)
+        close.clean_up(carry(task, settings, lock))
+
+
+def prepare(found, target, base, settings, fix=False, expected=None, repro=None):
+    """Run the checks before any work. Nothing is saved or created yet."""
+    active = replace(found, status="active")
+    private = is_private(found.id)
+    print(f"Task {found.id}, to be delivered to {target}. Checks before any work:")
+    before, known = judge.run_first(active.done_when, settings.check_timeout, (target, base))
+    shown = None
+    if repro is not None:
+        shown = reproduction.from_command(repro, expected, active.done_when, before, base)
+    elif fix and not any(result.ok for result in before):
+        raise CannotStart("every check already fails before any work, so none of them can show the bug")
+    elif not fix and receipt.is_weak(before):
+        print(f"Note: {receipt.WEAK}")
+    own = str(card.path(found.id))
+    known = frozenset(entry for entry in known if entry[3:] != own)
+    project = None if settings.project is None else settings.project.decode("utf-8")
+    return state.Task(
+        active, target, base, private, before, known, project,
+        fix=fix, expected=expected, reproduction=shown,
+    )
+
+
+def carry(task, settings, lock):
+    """Create the task branch and work there until the task is delivered. The branch is still there then."""
+    state.save(task)
+    git.run("switch", "--quiet", "--create", task.branch, task.base)
+    with work.kept_open(task):
+        return work.finish(task, close.start(task), settings, lock)
 
 
 def enter_repository():
@@ -78,15 +88,16 @@ def branch_exists(card_id):
 def existing_card(request, checks, repro):
     if not card.ID.fullmatch(request):
         return None
-    if branch_exists(request):
-        raise CannotStart(f"branch tdn/{request} already exists; to continue it, use `tdn resume {request}`")
+    refuse_branch(request)
     if not card.path(request).exists():
         raise CannotStart(
-            f"there is no card {card.path(request)}; describe a new request in more than one word"
+            f"there is no card {card.path(request)}; describe a new request in more than one word, in quotes"
         )
     if checks:
         raise CannotStart(f"{card.path(request)} already lists its checks; drop --check")
-    found = load_ready(request)
+    found = card.load(request)
+    check_open(found)
+    check_deps(found)
     if repro is not None and repro not in found.done_when:
         raise CannotStart(f"--repro must be one of the checks in {card.path(request)}: {repro}")
     return found
@@ -101,17 +112,36 @@ def new_card(request, checks, repro, settings, lock, fix):
     return card.Card(card_id, title, "open", (), tuple(checks), request.strip())
 
 
-def load_ready(card_id):
-    found = card.load(card_id)
+def refuse_branch(card_id):
+    if branch_exists(card_id):
+        raise CannotStart(
+            f"branch tdn/{card_id} already exists; to continue it, use `tdn resume {card_id}` "
+            "in the working tree where it started"
+        )
+
+
+def check_open(found):
+    """Judge the status of a card that has no task branch."""
     if found.status == "active":
-        raise CannotStart(f"{card_id}: status is active; to continue it, use `tdn resume {card_id}`")
+        raise CannotStart(
+            f"{found.id}: status is active, but there is no branch tdn/{found.id} with work to continue; "
+            f"to start it again, set its status back to open in {card.path(found.id)}"
+        )
     if found.status != "open":
-        raise CannotStart(f"{card_id}: status is {found.status}; only an open card can run")
+        raise CannotStart(f"{found.id}: status is {found.status}; only an open card can run")
+
+
+def check_deps(found, listed=()):
+    """Every dependency must be done, except those in `listed`, which run first."""
     for dep in found.deps:
-        status = card.load(dep).status
+        if dep in listed:
+            continue
+        try:
+            status = card.load(dep).status
+        except card.CardError as error:
+            raise CannotStart(f"{found.id}: depends on {dep}, which cannot be read: {error}") from error
         if status != "done":
-            raise CannotStart(f"{card_id}: depends on {dep}, which is {status}, not done")
-    return found
+            raise CannotStart(f"{found.id}: depends on {dep}, which is {status}, not done")
 
 
 def taken_ids():

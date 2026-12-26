@@ -11,6 +11,7 @@ from tildone.git import GitError
 from tildone.init import init
 from tildone.resume import resume
 from tildone.run import run
+from tildone.several import run_several
 from tildone.state import StateError
 
 EXIT_CODES = """exit codes:
@@ -18,6 +19,9 @@ EXIT_CODES = """exit codes:
   1    not done: the card stays open and the work is on its own branch
   2    could not start, or a usage or environment error
   130  interrupted
+"""
+SEVERAL = """
+A list of tasks stops at the first one that is not finished, with the exit code of that one.
 """
 
 
@@ -43,6 +47,7 @@ def command_line():
         "epilog": EXIT_CODES,
         "formatter_class": argparse.RawDescriptionHelpFormatter,
     }
+    several = {**shared, "epilog": EXIT_CODES + SEVERAL}
     check = {
         "action": "append", "default": [], "metavar": "CMD",
         "help": "shell command that must exit 0, run from the repository root; repeatable",
@@ -51,8 +56,12 @@ def command_line():
         prog="tdn", description="Carry a coding agent's task to a verified finish."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    start = commands.add_parser("run", help="carry one task through", **shared)
-    start.add_argument("request", help="what to do, or the id of a card in .tildone/tasks/")
+    start = commands.add_parser("run", help="carry one task through, or several cards one after another", **several)
+    start.add_argument(
+        "request", nargs="+",
+        help="what to do, in quotes, or the id of a card in .tildone/tasks/; several ids run one after another, "
+             "each after the cards that it depends on",
+    )
     start.add_argument("--check", **check)
     fix = commands.add_parser("fix", help="show a bug with a failing check, then fix it", **shared)
     fix.add_argument("request", metavar="bug", help="what is wrong, or the id of a card in .tildone/tasks/")
@@ -65,8 +74,11 @@ def command_line():
         "--repro", metavar="CMD",
         help="shell command that already fails because of the bug; the agent then writes no test for it first",
     )
-    again = commands.add_parser("resume", help="continue an unfinished task", **shared)
-    again.add_argument("id", nargs="?", help="needed only when more than one task can be resumed")
+    again = commands.add_parser("resume", help="continue an unfinished task or list of tasks", **several)
+    again.add_argument(
+        "id", nargs="?",
+        help="needed only when more than one task can be resumed; any id on a list stands for the list",
+    )
     setup = commands.add_parser(
         "init", help="set up a repository",
         description="Check that tdn can work here, and write the project's checks to .tildone/config.json.",
@@ -76,12 +88,22 @@ def command_line():
     return parser
 
 
+def parse(parser):
+    args, extra = parser.parse_known_args()
+    if args.command == "run" and not any(item.startswith("-") for item in extra):
+        # argparse takes positional arguments from one place only: from `run a --attempts 2 b` it leaves b.
+        args.request = [*args.request, *extra]
+    elif extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    return args
+
+
 def limits(args):
     return {name: getattr(args, name) for name in LIMITS}
 
 
 def main():
-    args = command_line().parse_args()
+    args = parse(command_line())
     # Show progress as it happens, also when the output goes to a file or a pipe.
     sys.stdout.reconfigure(line_buffering=True)
     # The agent has its own process group, so a closed terminal must stop tdn the way Ctrl-C does.
@@ -92,7 +114,11 @@ def main():
         if args.command == "init":
             init([check.strip() for check in args.check], args.private)
         elif args.command == "run":
-            run(args.request, [check.strip() for check in args.check], limits(args))
+            checks = [check.strip() for check in args.check]
+            if len(args.request) > 1:
+                run_several(args.request, checks, limits(args))
+            else:
+                run(args.request[0], checks, limits(args))
         elif args.command == "fix":
             repro = None if args.repro is None else args.repro.strip()
             checks = [check.strip() for check in args.check]

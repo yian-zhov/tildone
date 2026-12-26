@@ -19,15 +19,7 @@ class ResumeTestCase(RunTestCase):
 
     def killed_by_hook(self, name, condition, status=0):
         """Run a task that finishes its work, and kill tdn from a Git hook."""
-        pid = self.temp / "git-pid"
-        hook = self.hook(
-            name, f"{condition} || exit 0\n{KILL_TDN}\necho $PPID > {shlex.quote(str(pid))}\nexit {status}"
-        )
-        result = self.tdn("Add out", "--check", CHECK, steps=[WORK])
-        self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
-        self.wait_for(lambda: pid.exists() and pid.read_text().strip(), "the hook")
-        self.assert_dies(pid)
-        hook.unlink()
+        self.kill_from_hook(name, condition, "Add out", "--check", CHECK, steps=[WORK], status=status)
 
     def fail_once(self, title="Add out"):
         self.assert_exit(
