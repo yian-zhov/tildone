@@ -9,6 +9,7 @@ from typing import Optional
 
 from tildone import card, git, process
 from tildone.errors import CannotStart
+from tildone.publish import Place
 from tildone.reproduction import Reproduction
 
 
@@ -30,6 +31,8 @@ class Task:
     fix: bool = False  # the bug must be shown before it is fixed
     expected: Optional[str] = None  # what the failing output must contain; None: the user is asked
     reproduction: Optional[Reproduction] = None  # None until it is confirmed
+    place: Optional[Place] = None  # where the pull request goes; None: the target gets the work directly
+    commit: Optional[str] = None  # what the pull request must hold, once every check has passed
 
     @property
     def branch(self):
@@ -66,6 +69,7 @@ def save(task):
         "card": card.render(task.card),
         "before": [pack(result) for result in task.before],
         "known": sorted(task.known),
+        "place": task.place and vars(task.place),
         "reproduction": task.reproduction and {
             **vars(task.reproduction),
             "failed": [[check, pack(result)] for check, result in task.reproduction.failed],
@@ -92,6 +96,7 @@ def load(card_id):
             "known": frozenset(fields["known"]),
             "sessions": tuple(fields["sessions"]),
             "reproduction": load_reproduction(fields.get("reproduction")),
+            "place": fields.get("place") and Place(**fields["place"]),
         })
     except (OSError, ValueError, TypeError, KeyError, card.CardError) as error:
         raise StateError(f"cannot read the saved state {source}: {error!r}") from error

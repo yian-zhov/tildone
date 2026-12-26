@@ -149,6 +149,13 @@ class OrderTest(ListTestCase):
         self.assertEqual(self.git("log", "--all", "--format=%H", "--", ".tildone"), "")
         self.assertEqual(list(self.commits()), ["feat: a", "feat: b", "chore: start"])
 
+    def test_a_private_card_that_is_done_is_reported_while_another_one_is_open(self):
+        self.make_private()
+        for name in ("a", "b"):
+            self.card(name)
+        result = self.tdn("a", "b", "--attempts", "1", steps=[work_on("a"), "true"])
+        self.assert_stopped(result, 1, "Stopped at b. Done: a. Left: none.", branch="tdn/b")
+
     def test_a_card_that_is_not_committed_enters_history_with_its_own_task(self):
         for name in ("a", "b", "list"):  # the names of the files that tdn saves are ids like any other
             self.card(name)

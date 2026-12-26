@@ -27,7 +27,7 @@ def settle(task, start, settings):
         return settle_reproduction(task, verified, after, problems)
     problems = judge.judge_checks(task, after) + problems
     if not problems:
-        close.close(task, verified, after, settings)
+        task = close.close(task, verified, after, settings)
     return task, problems
 
 

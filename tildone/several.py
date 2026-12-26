@@ -154,10 +154,15 @@ def report(todo, name, changed):
 
 
 def status(name, branch):
-    """What a card says on a branch. A card that the branch does not have is private or new."""
+    """What a card says on a branch. A card that Git does not track is private or new: its file counts everywhere."""
     try:
-        found = None if git.head()[0] == branch else card_on(branch, name)
-        return (found or card.load(name)).status
+        if git.head()[0] != branch:
+            found = card_on(branch, name)
+            if found:
+                return found.status
+            if git.run("ls-files", "--", str(card.path(name))):
+                return None  # only the task branch that is checked out has it
+        return card.load(name).status
     except card.CardError:
         return None  # the card is read again when it is its turn, and the error is shown then
 

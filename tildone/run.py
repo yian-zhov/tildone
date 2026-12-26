@@ -3,13 +3,16 @@ import os
 import shutil
 from dataclasses import replace
 
-from tildone import agent, card, close, config, git, judge, receipt, reproduction, state, work
+from tildone import agent, card, close, config, git, judge, pull_request, receipt, reproduction, state, work
 from tildone.errors import CannotStart
 from tildone.terminal import confirmed
 
 
-def run(request, checks, options, fix=False, expected=None, repro=None):
-    """Carry one task through. With `fix`, a bug is shown first: by the agent, or by the command `repro`."""
+def run(request, checks, options, fix=False, expected=None, repro=None, pr=False):
+    """Carry one task through. With `fix`, a bug is shown first: by the agent, or by the command `repro`.
+
+    With `pr`, a pull request gets the work, not the target.
+    """
     if not request.strip():
         raise CannotStart("the request is empty")
     if expected is not None and not (expected.strip() and expected.isprintable()):
@@ -18,9 +21,12 @@ def run(request, checks, options, fix=False, expected=None, repro=None):
     with state.lock() as lock:
         settings = config.load(options, config.read(config.PROJECT))
         target, base = find_target()
-        found = existing_card(request, checks, repro) or new_card(request, checks, repro, settings, lock, fix)
+        found = existing_card(request, checks, repro)
+        card_id = found.id if found else card.new_id(card.new_title(request), taken_ids())
+        place = pull_request.prepare(card_id, target, is_private(card_id)) if pr else None
+        found = found or new_card(card_id, request, checks, repro, settings, lock, fix)
         task = prepare(found, target, base, settings, fix, expected, repro)
-        close.clean_up(carry(task, settings, lock))
+        close.clean_up(carry(replace(task, place=place), settings, lock))
 
 
 def prepare(found, target, base, settings, fix=False, expected=None, repro=None):
@@ -103,13 +109,11 @@ def existing_card(request, checks, repro):
     return found
 
 
-def new_card(request, checks, repro, settings, lock, fix):
-    title = card.new_title(request)
-    card_id = card.new_id(title, taken_ids())
+def new_card(card_id, request, checks, repro, settings, lock, fix):
     is_private(card_id)  # refuses a half-ignored .tildone/ before the agent costs anything
     checks = list(dict.fromkeys([*settings.checks, *checks, *([] if repro is None else [repro])]))
     checks = checks or accepted_checks(request, settings.agent_timeout, lock, fix)
-    return card.Card(card_id, title, "open", (), tuple(checks), request.strip())
+    return card.Card(card_id, card.new_title(request), "open", (), tuple(checks), request.strip())
 
 
 def refuse_branch(card_id):
@@ -117,6 +121,12 @@ def refuse_branch(card_id):
         raise CannotStart(
             f"branch tdn/{card_id} already exists; to continue it, use `tdn resume {card_id}` "
             "in the working tree where it started"
+        )
+    remote = git.run("for-each-ref", "--format=%(refname:lstrip=2)", f"refs/remotes/*/tdn/{card_id}")
+    if remote:
+        raise CannotStart(
+            f"{remote} exists, so a pull request may already hold this task; "
+            "to start again, delete the branch there and run `git fetch --prune`"
         )
 
 
@@ -142,13 +152,15 @@ def check_deps(found, listed=()):
             raise CannotStart(f"{found.id}: depends on {dep}, which cannot be read: {error}") from error
         if status != "done":
             raise CannotStart(f"{found.id}: depends on {dep}, which is {status}, not done")
+        pull_request.check_merged(found.id, dep)
 
 
 def taken_ids():
-    branches = git.run("for-each-ref", "--format=%(refname)", "refs/heads/tdn/").splitlines()
+    """The ids that have a card, or a task branch here or on a remote."""
+    branches = git.run("for-each-ref", "--format=%(refname)", "refs/heads/tdn/*", "refs/remotes/*/tdn/*").splitlines()
     return {
         *(path.stem for path in card.TASKS.glob("*.md")),
-        *(name[len("refs/heads/tdn/"):] for name in branches),
+        *(name.rsplit("/", 1)[1] for name in branches),
     }
 
 

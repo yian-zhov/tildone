@@ -23,7 +23,7 @@ class Result:
         return self.outcome.startswith("timed out")
 
 
-def run(command, timeout, stdin="", merge=False, keep=()):
+def run(command, timeout, stdin="", merge=False, keep=(), env=None):
     """Run an argument list, or a string as a shell command. Nothing it started outlives this call.
 
     The command inherits the file descriptors in `keep`.
@@ -42,6 +42,7 @@ def run(command, timeout, stdin="", merge=False, keep=()):
             stderr=subprocess.STDOUT if merge else err,
             start_new_session=True,
             pass_fds=keep,
+            env=env,
         )
         try:
             outcome = f"exit {child.wait(timeout)}"

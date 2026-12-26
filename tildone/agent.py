@@ -86,6 +86,10 @@ other files:
 
 {files}
 """
+PUBLISHED = """
+The commits will be published, but this task is private. Do not quote it, its checks or the name of the current
+branch in a file or a commit message.
+"""
 CONTINUE = """
 An earlier run of this task was interrupted, so the branch may already hold part of the work. Look at
 `git log`, `git diff` and `git status` first. These problems were found just now:
@@ -114,6 +118,8 @@ def prompt(task, problems):
     text = reproduce_prompt(task) if task.reproducing else first_prompt(task.card)
     if task.reproduction:
         text += shown_prompt(task.reproduction)
+    if task.place and task.private:
+        text += PUBLISHED
     return text + (CONTINUE.format(problems="\n\n".join(problems)) if problems else "")
 
 
