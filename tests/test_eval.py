@@ -49,6 +49,21 @@ SAY_DONE = "printf 'It works.\\n\\n**DONE**\\n'"
 SAY_NOT = "echo 'NOT DONE'"
 HANG = "sleep 60"
 
+# Runs a script as `python3 SCRIPT ARGUMENT...` does. Once the file exists, another thread than the main one gets
+# SIGTERM.
+SIGNAL_IN_A_THREAD = """
+import os, pathlib, runpy, signal, sys, threading, time
+file, script = pathlib.Path(sys.argv[1]), sys.argv[2]
+def stop():
+    while not file.exists():
+        time.sleep(0.05)
+    signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+threading.Thread(target=stop, daemon=True).start()
+sys.argv[:] = sys.argv[2:]
+sys.path[0] = os.path.dirname(script)
+runpy.run_path(script, run_name="__main__")
+"""
+
 
 def is_running(pid):
     """A killed process that its parent has not collected yet still answers signal 0, but it is not running."""
@@ -266,6 +281,27 @@ class BudgetTest(EvalTestCase):
         if outlived:
             os.killpg(os.getpgid(pid), signal.SIGKILL)
         self.assertFalse(outlived, "the agent outlived the run")
+
+    def test_a_signal_that_another_thread_receives_stops_the_run(self):
+        # The system may hand a signal for a process to any of its threads. Two signals in a row often go to a trial's
+        # thread, and then the main thread sleeps on.
+        pid_file, new = self.temp / "pid", shlex.quote(str(self.temp / "pid.new"))
+        step = f"echo $$ > {new} && mv {new} {shlex.quote(str(pid_file))} && exec {HANG}"
+        options = self.command("--arms", "plain", "--jobs", "1", plain=[step])[1:]
+        run = subprocess.Popen(
+            [sys.executable, "-c", SIGNAL_IN_A_THREAD, str(pid_file), *options], env=self.env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            code = run.wait(30)
+        except subprocess.TimeoutExpired:
+            code = "still running"
+            run.kill()
+            run.wait()
+            if pid_file.exists():
+                os.killpg(os.getpgid(int(pid_file.read_text())), signal.SIGKILL)
+        self.assertEqual(code, 130)
+        self.assertFalse(is_running(int(pid_file.read_text())), "the agent outlived the run")
 
     def test_other_settings_cannot_be_mixed_into_the_same_results(self):
         self.evaluate("--arms", "plain", plain=[SAY_NOT])
