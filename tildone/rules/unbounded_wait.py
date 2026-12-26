@@ -1,4 +1,3 @@
-"""Block a shell loop that sleeps and has no upper bound. docs/rules.md says what counts as a bound."""
 import re
 
 from tildone.rules import launch, shell
@@ -9,9 +8,9 @@ COMPARISON = re.compile(r"(?<!\S)(?:-(?:lt|le|gt|ge|eq|ne)|==?|!=)(?!\S)|\(\(.*[
 OUTPUT = re.compile(r"\$\((?!\()")
 CLOCK = re.compile(r"\b(?:EPOCH)?(?:SECONDS|REALTIME)\b|\bdate\b.*\+%s")
 COUNT = re.compile(
-    r"\+\+|\w--(?=\s*(?:\)|$))|\(\(\s*--"  # i++, i--, --i
-    r"|[-+]="  # i+=1
-    r"|\b(\w+)=\$\(\(.*\b\1\b\s*[-+]"  # i=$((i+1))
+    r"\+\+|\w--(?=\s*(?:\)|$))|\(\(\s*--"
+    r"|[-+]="
+    r"|\b(\w+)=\$\(\(.*\b\1\b\s*[-+]"
     r"|^expr .* [-+] "
 )
 MESSAGE = """TilDone rule unbounded-wait: this loop sleeps and has no upper bound, so it runs forever if what \
@@ -31,7 +30,6 @@ Then check whether the wait succeeded."""
 
 
 def check(command, message=None):
-    """Return why the command is blocked, or None. A message of the user's own has {loop} for the loop."""
     loop = find(command)
     if loop is None:
         return None
@@ -40,11 +38,10 @@ def check(command, message=None):
 
 
 def find(text):
-    """Return the first unbounded wait in the text or in a text it gives to a shell."""
     try:
         commands, loops = shell.read(text)
     except shell.Unreadable:
-        return None  # only what can be read is judged
+        return None
     for loop in loops:
         if loop.kind in ("while", "until") and sleeps(commands, loop) and not bounded(commands, loops, loop):
             return loop.text
@@ -71,7 +68,6 @@ def bounded(commands, loops, loop):
     keeps_track = counts or any(matches(CLOCK, command) for command in inside)
     for test in condition:
         if name(test) in TESTS:
-            # A number that a command reports, such as `$(wc -l < log)`, may never reach the limit.
             if counts or matches(LIMIT, test) and (keeps_track or not matches(OUTPUT, test)):
                 return True
     compares = any(matches(COMPARISON, command) for command in inside if name(command) in TESTS)
@@ -85,7 +81,6 @@ def waits_for_exit(command, loop):
 
 
 def leaves(commands, loops, loop):
-    """Can the body end the loop? A plain `break` in an inner loop ends only that one."""
     inner = [other for other in loops if loop.body <= other.start and other.end <= loop.end]
     for index in range(loop.body, loop.end):
         words = program(commands[index])

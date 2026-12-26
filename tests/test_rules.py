@@ -121,8 +121,6 @@ class UnboundedWaitTest(unittest.TestCase):
 
 
 class HookTest(unittest.TestCase):
-    """The hook as Claude Code starts it: one process, JSON on stdin."""
-
     def hook(self, stdin, cwd=None, env=None, messages={"unbounded-wait": None}):
         given = {"messages": messages, "approved": [], "checks": [], "root": "/", "blocked": "/nowhere/blocked"}
         return subprocess.run(

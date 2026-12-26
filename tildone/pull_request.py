@@ -1,4 +1,3 @@
-"""What a task shows in its pull request, and what the pull request means for its card."""
 import secrets
 from dataclasses import replace
 
@@ -7,7 +6,6 @@ from tildone.errors import CannotStart, NotDone
 
 
 def prepare(card_id, target, private):
-    """Choose the branch on GitHub, check that it can be used, and say what will be visible there."""
     place = publish.prepare(target, f"tdn/{secrets.token_hex(6) if private else card_id}")
     shown = "but not the card or its receipt" if private else "with the card and its receipt"
     print(
@@ -18,7 +16,6 @@ def prepare(card_id, target, private):
 
 
 def check_messages(task, commit):
-    """Git writes the name of the task branch into the message of a merge, and that name holds a private card's id."""
     if task.private and task.branch in git.run("log", "--format=%B", f"{task.base}..{commit}"):
         raise NotDone(
             f"A commit message contains {task.branch}, which names a private card. "
@@ -27,7 +24,6 @@ def check_messages(task, commit):
 
 
 def deliver(task):
-    """Open the pull request for a task whose checks have passed, and return its address."""
     where = f"Every check passed, but the delivery is not finished. The work is on branch {task.branch}."
     how = f"To continue: tdn resume {task.card.id}"
     try:
@@ -50,7 +46,6 @@ def how_to_change(task):
 
 
 def describe(task):
-    """The title and the text of the pull request."""
     if not task.private:
         shown = receipt.without_files(git.run("show", f"{task.commit}:{receipt.path(task.card.id)}"))
         return task.card.title, f"{task.card.body}\n\n{shown}".strip()
@@ -65,19 +60,16 @@ def describe(task):
 
 
 def subjects(start, end):
-    """The first lines of the commits, the oldest first, without those that a merge brought in."""
     return git.run("log", "--first-parent", "--reverse", "--format=%s", f"{start}..{end}").split("\n")
 
 
 def record(task, address):
-    """Only the private files say where the work of a private card went."""
     source = receipt.path(task.card.id)
     source.write_text(receipt.with_pull_request(source.read_text(encoding="utf-8"), address), encoding="utf-8")
     card.save(replace(task.card, status="done"))
 
 
 def check_merged(card_id, dep):
-    """A private card is done before its work is merged, so ask GitHub. The target is checked out."""
     address = receipt.pull_request(dep)
     if address is None:
         return

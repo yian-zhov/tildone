@@ -1,4 +1,3 @@
-"""The rounds that run, fix and resume share: the agent works, then tdn judges."""
 import contextlib
 import uuid
 from dataclasses import replace
@@ -8,7 +7,6 @@ from tildone.errors import CannotContinue, NotDone
 
 
 def settle(task, start, settings):
-    """Judge the branch as it is now. If nothing is wrong, confirm the reproduction or close the task."""
     reproduction.check_target(task)
     shown = task.reproduction
     if shown and shown.commit != task.base:
@@ -16,10 +14,12 @@ def settle(task, start, settings):
     problems = judge.judge_work(task, start, settings)
     if shown:
         problems += reproduction.judge_files(shown, git.head()[1])
+    if task.home and not problems:
+        problems = merge_group(task)
     if problems:
         return task, problems
     verified = git.head()[1]
-    after = judge.run_checks(task.card.done_when, settings.check_timeout)
+    after = judge.run_checks(task.checks, settings.check_timeout)
     problems = judge.judge_side_effects(task, verified)
     entries = git.status()
     task = state.save(replace(task, known=task.known | (entries - git.tracked(entries))))
@@ -29,6 +29,24 @@ def settle(task, start, settings):
     if not problems:
         task = close.close(task, verified, after, settings)
     return task, problems
+
+
+def merge_group(task):
+    group = f"refs/heads/{task.target}"
+    if git.ok("merge-base", "--is-ancestor", group, "HEAD"):
+        return []
+    print(f"  {task.target} moved. Merging it before the checks.")
+    result = git.call(("merge", "--no-ff", "--no-edit", group), (0, 1, 2, 128))
+    if result.returncode == 0:
+        return []
+    output = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
+    if not git.ok("rev-parse", "--quiet", "--verify", "MERGE_HEAD"):
+        raise git.GitError(f"git merge failed: {output}")
+    print("  The merge has conflicts, which go to the agent.")
+    return [
+        f"The branch was merged with {task.target}, which has the work of other tasks, and the merge has conflicts. "
+        f"Resolve them so that both sides keep their purpose, then use `git add` and `git commit`:\n{output}"
+    ]
 
 
 def settle_reproduction(task, commit, results, problems):
@@ -45,10 +63,6 @@ def settle_reproduction(task, commit, results, problems):
 
 
 def finish(task, start, settings, lock, problems=()):
-    """Take the steps that are left, and return the task as it is then.
-
-    `problems` are those that resume found in the first step.
-    """
     if task.reproducing:
         task = work(task, start, agent.prompt(task, problems, settings.approved), settings, lock)
         problems = ()
@@ -56,7 +70,6 @@ def finish(task, start, settings, lock, problems=()):
 
 
 def work(task, start, prompt, settings, lock):
-    """Give one step to a new agent session, until nothing is wrong or the rounds run out."""
     step, failure = "", "Still failing"
     if task.reproducing:
         step, failure = " to reproduce the bug", "The bug is not reproduced"
@@ -66,7 +79,7 @@ def work(task, start, prompt, settings, lock):
         reproduction.check_target(task)
         task = state.save(replace(task, rounds=task.rounds + 1))
         print(f"Round {number} of {settings.attempts}{step}: the agent is working...")
-        agent.work(prompt, session, number == 1, task.card.done_when, settings, lock)
+        agent.work(prompt, session, number == 1, task.checks, settings, lock)
         task, problems = settle(task, start, settings)
         if not problems:
             return task
@@ -76,9 +89,8 @@ def work(task, start, prompt, settings, lock):
 
 @contextlib.contextmanager
 def kept_open(task):
-    """If the work stops early, leave an active card and say how to continue."""
     where = f"The work is on branch {task.branch} and not in {task.target}."
-    how = f"To continue: tdn resume {task.card.id}"
+    how = how_to_continue(task, "To continue")
     log = state.blocked_path()
     log.unlink(missing_ok=True)
     try:
@@ -97,16 +109,19 @@ def kept_open(task):
 
 
 def blocked_note(task, log):
-    """Only the user can approve what the agent was refused, so name it, and say how."""
     commands = blocked.read(log)
     if not commands:
         return ""
     options = blocked.options(commands)
-    how = f"\nTo continue and approve them: tdn resume {task.card.id}{options}" if options else ""
+    how = f"\n{how_to_continue(task, 'To continue and approve them')}{options}" if options else ""
     return f"\n\n{blocked.note(commands)}{how}"
 
 
+def how_to_continue(task, purpose):
+    place = f", in {task.home}" if task.home else ""
+    return f"{purpose}{place}: tdn resume {task.card.id}"
+
+
 def restore_card(task):
-    """Whatever the agent did to the card, an unfinished task must not read as done."""
     if git.head()[0] == task.branch and not judge.card_is_intact(task.card):
         card.save(task.card)

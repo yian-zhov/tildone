@@ -11,7 +11,6 @@ class ResumeListTestCase(ListTestCase):
     def setUp(self):
         super().setUp()
         go = shlex.quote(str(self.temp / "go"))
-        # Kills tdn the first time that the card's checks run, before there is any work.
         self.dies_first = f"test -f {go} || {{ touch {go}; kill -9 $PPID; }}; test -f b.txt"
 
     def write_cards(self, **checks):
@@ -24,7 +23,6 @@ class ResumeListTestCase(ListTestCase):
         self.wait_for(self.unlocked, "the agent to end")
 
     def stop_between(self, **checks):
-        """Deliver a, then kill tdn before b has any work."""
         self.write_cards(b=self.dies_first, **checks)
         self.commit_cards()
         self.killed("a", "b", "c", steps=[work_on("a")])
@@ -32,7 +30,6 @@ class ResumeListTestCase(ListTestCase):
         self.assertEqual(self.states(), [])
 
     def fail_in_b(self):
-        """Deliver a, then fail in b, and go back to main."""
         result = self.tdn("a", "b", "c", "--attempts", "1", steps=[work_on("a"), "true"])
         self.assert_exit(result, 1)
         self.git("switch", "-q", "main")
@@ -44,7 +41,6 @@ class ResumeListTestCase(ListTestCase):
         return self.git("rev-parse", "HEAD")
 
     def assert_unchanged(self, result, code, message):
-        """Nothing moved: `result` is called after the state was read."""
         before = self.snapshot()
         done = result()
         self.assert_exit(done, code)
@@ -58,8 +54,6 @@ class ResumeListTestCase(ListTestCase):
 
 
 class InterruptedCardTest(ResumeListTestCase):
-    """The list stopped in the middle of a card."""
-
     def test_finished_work_is_closed_and_the_list_goes_on(self):
         self.write_cards()
         self.commit_cards()
@@ -95,7 +89,7 @@ class InterruptedCardTest(ResumeListTestCase):
         self.assertEqual(self.git("branch", "--show-current"), "tdn/a")
         logged = self.read("log.txt")
         self.assert_finished(self.resume(steps=[work_on("b"), work_on("c")]), "a", "b", "c")
-        self.assertEqual(self.read("log.txt"), logged)  # the checks of a did not run again
+        self.assertEqual(self.read("log.txt"), logged)
         self.assertEqual(self.git("status", "--porcelain"), "?? log.txt")
 
     def test_a_target_that_moved_is_merged_first(self):
@@ -116,15 +110,12 @@ class InterruptedCardTest(ResumeListTestCase):
         self.commit_cards()
         self.fail_in_b()
         self.assert_exit(self.tdn("c", steps=["exit 99"] * 2 + [work_on("c")]), 0)
-        # The branch of b began before that, so the card of c is still open there.
         result = self.resume("--attempts", "1", steps=["true"])
         self.assert_stopped(result, 1, "Stopped at b. Done: a, c. Left: none.", branch="tdn/b")
         self.assertIn("status: open\n", self.read(".tildone/tasks/c.md"))
 
 
 class BetweenCardsTest(ResumeListTestCase):
-    """The list stopped after one card was delivered and before the next one had any work."""
-
     def test_from_another_branch(self):
         self.stop_between(a=f"{LOG}; test -f a.txt")
         self.git("switch", "-q", "-c", "other", self.base)
@@ -194,8 +185,6 @@ class BetweenCardsTest(ResumeListTestCase):
 
 
 class DeletedBranchTest(ResumeListTestCase):
-    """The user gave up the work on a card and deleted its branch."""
-
     def give_up(self):
         self.fail_in_b()
         self.git("branch", "-D", "tdn/b")
@@ -225,8 +214,6 @@ class DeletedBranchTest(ResumeListTestCase):
 
 
 class ChoosingTest(ResumeListTestCase):
-    """What an id stands for, and when one is needed."""
-
     def fail_another(self, name="Add out"):
         steps = ["exit 99"] * len(self.calls()) + ["true"]
         self.assert_exit(self.tdn(name, "--attempts", "1", *(
@@ -235,7 +222,7 @@ class ChoosingTest(ResumeListTestCase):
         self.git("switch", "-q", "main")
 
     def test_any_id_on_the_list_stands_for_the_list(self):
-        for name in ("a", "b", "c"):  # done, interrupted and not started
+        for name in ("a", "b", "c"):
             with self.subTest(name):
                 self.write_cards()
                 self.git("add", ".tildone")
@@ -269,7 +256,6 @@ class ChoosingTest(ResumeListTestCase):
         self.fail_another("c")
         self.git("clean", "-qf")
         result = self.resume("c", steps=[work_on("c"), work_on("b")])
-        # What the checks of c left does not keep b from being resumed, and is not taken for the work on b.
         self.assert_stopped(result, 1, "Stopped at b. Done: a, c. Left: none.", branch="tdn/b")
         self.assertIn("main moved", result.stderr)
         self.assertEqual(self.closed(), ["a", "c"])
@@ -287,20 +273,16 @@ class ChoosingTest(ResumeListTestCase):
 
 
 class EarlierVersionTest(ResumeListTestCase):
-    """State that was saved before there were lists."""
-
     def test_a_task_resumes_as_before(self):
-        # The id is also the name of the file that a list is saved in.
         self.write(".tildone/tasks/list.md", CARD.format(id="list", status="open", deps=""))
         self.assert_exit(self.tdn("list", "--attempts", "1", steps=["true"]), 1)
         source = self.repo / ".git/tildone/list.json"
         fields = json.loads(source.read_text())
         self.assertEqual(sorted(fields), [
-            "approved", "base", "before", "card", "commit", "expected", "fix", "known", "place", "private", "project",
-            "reproduction", "rounds", "sessions", "target",
+            "approved", "base", "before", "card", "commit", "expected", "fix", "home", "known", "place", "private",
+            "project", "reproduction", "rounds", "sessions", "setup", "target",
         ])
-        # These came after the first version.
-        for name in ("approved", "commit", "expected", "fix", "place", "reproduction"):
+        for name in ("approved", "commit", "expected", "fix", "home", "place", "reproduction", "setup"):
             del fields[name]
         source.write_text(json.dumps(fields))
         self.assert_done(self.resume(steps=[WORK]), card="list")

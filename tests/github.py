@@ -1,4 +1,3 @@
-"""A bare repository and a scripted `gh` that stand in for GitHub, for the tests that run `tdn --pr`."""
 import json
 import sys
 
@@ -7,8 +6,6 @@ from tests.support import CHECK, WORK, RunTestCase
 ADDRESS = "https://github.com/example/project.git"
 CARD_BRANCH = "tdn/add-out"
 
-# Stands in for `gh`. It takes only the flags that tdn needs, and keeps the pull requests in the file `pulls`.
-# The file `gh-plan` can name a subcommand and what goes wrong in it.
 FAKE_GH = """#!{python}
 import argparse, json, os, pathlib, signal, subprocess, sys
 state = pathlib.Path(os.environ["FAKE_STATE"])
@@ -74,8 +71,6 @@ else:
 
 
 class PullRequestTestCase(RunTestCase):
-    """The repository of RunTestCase, with main at the same commit as main on the remote `origin`."""
-
     def setUp(self):
         super().setUp()
         gh = self.bin / "gh"
@@ -97,7 +92,6 @@ class PullRequestTestCase(RunTestCase):
         return dict(line.split() for line in lines)
 
     def commit_on_remote(self, branch, start="main", tree=None, message="feat: theirs"):
-        """Add a commit to a branch there, as somebody else would."""
         commit = self.on_remote(
             "-c", "user.name=Other", "-c", "user.email=other@example.com",
             "commit-tree", tree or f"{start}^{{tree}}", "-p", start, "-m", message,
@@ -109,7 +103,6 @@ class PullRequestTestCase(RunTestCase):
         self.on_remote("update-ref", "-d", f"refs/heads/{branch}")
 
     def share_main(self):
-        """Bring main on the remote to the local main."""
         self.on_remote("fetch", "-q", str(self.repo), "main:main")
         self.git("fetch", "-q", "origin")
         self.base = self.git("rev-parse", "main")
@@ -125,7 +118,6 @@ class PullRequestTestCase(RunTestCase):
         self.save_pulls([*others, {**last, **fields}])
 
     def squash_merge(self):
-        """Merge the last pull request the way that leaves none of its commits on main."""
         pull = self.pulls()[-1]
         commit = self.commit_on_remote("main", tree=f"{pull['headRefOid']}^{{tree}}", message=pull["title"])
         self.change_pull(state="MERGED", mergeCommit={"oid": commit})
@@ -140,20 +132,17 @@ class PullRequestTestCase(RunTestCase):
         return self.tdn("Add out", "--check", CHECK, "--pr", *args, steps=steps)
 
     def killed(self, **trouble):
-        """Deliver, and let gh kill tdn on the way."""
         self.plan(**trouble)
         result = self.deliver()
         self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
         self.plan()
 
     def refuse_push(self):
-        """Install a hook that refuses the finished work, but not the dry run before it."""
         return self.hook(
             "pre-push", "git log -1 --format=%s | grep -q 'chore: start$' && exit 0\necho no secrets\nexit 1"
         )
 
     def assert_delivered(self, result, count=1):
-        """The last pull request holds the work, and nothing is left here."""
         self.assert_exit(result, 0)
         self.assertEqual(len(self.pulls()), count)
         pull = self.pulls()[-1]
@@ -166,7 +155,6 @@ class PullRequestTestCase(RunTestCase):
         return pull
 
     def assert_waiting(self, result, *messages):
-        """The work is verified and closed on its branch, but tdn could not finish the delivery."""
         self.assert_exit(result, 1)
         for message in (*messages, "tdn resume add-out"):
             self.assertIn(message, result.stderr)

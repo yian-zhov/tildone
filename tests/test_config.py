@@ -11,8 +11,6 @@ PUSH = "git push origin docs"
 
 
 class ValuesTest(RunTestCase):
-    """Which value wins, and what it changes."""
-
     def test_the_project_wins_over_the_user_and_the_command_line_over_both(self):
         cases = [
             ({"attempts": 1}, None, (), 1),
@@ -61,7 +59,6 @@ class ValuesTest(RunTestCase):
         self.assertIn(
             f"done_when:\n- true\n- {CHECK}\n- test -d .\n---", self.read(".tildone/tasks/add-out.md")
         )
-        # The project file was never committed, and that is not the agent's doing.
         self.assertEqual(self.git("status", "--porcelain"), "?? .tildone/config.json")
 
     def test_project_checks_are_enough(self):
@@ -78,8 +75,6 @@ class ValuesTest(RunTestCase):
 
 
 class AgentChangesTest(RunTestCase):
-    """An agent that changes the project file neither gains from it nor finishes."""
-
     def test_a_changed_project_file_is_not_finished(self):
         change = """echo '{"rules": {"unbounded-wait": false}, "attempts": 1}' > .tildone/config.json"""
         for name in ("untracked", "private", "tracked"):
@@ -110,7 +105,6 @@ class AgentChangesTest(RunTestCase):
 
 class ConfiguredRulesTest(RunTestCase):
     def finish(self, user=None, project=None):
-        """Finish a task; return the hook commands the agent got and the rule lines of the receipt."""
         self.configure(user, project)
         self.assert_exit(self.tdn("Add out", "--check", CHECK, steps=[WORK]), 0)
         commands = [
@@ -177,8 +171,6 @@ class ConfiguredRulesTest(RunTestCase):
 
 
 class ResumedConfigTest(RunTestCase):
-    """A task keeps the project file it started with; the user file is read again."""
-
     def test_an_agent_cannot_change_the_rules_of_a_resumed_task(self):
         self.write(".git/info/exclude", ".tildone/\n")
         off = """echo '{"rules": {"unbounded-wait": false}}' > .tildone/config.json"""
@@ -215,8 +207,6 @@ class ResumedConfigTest(RunTestCase):
 
 
 class InvalidTest(RunTestCase):
-    """Nothing starts with a configuration that cannot be used."""
-
     def assert_invalid(self, cases, name):
         for value, key in cases:
             with self.subTest(value):

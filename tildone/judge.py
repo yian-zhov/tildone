@@ -1,4 +1,3 @@
-"""Decide from the repository itself whether the work is done."""
 import textwrap
 
 from tildone import card, config, git, process
@@ -20,7 +19,6 @@ def run_checks(checks, timeout):
 
 
 def run_first(checks, timeout, head):
-    """Run the checks before any work. Return the results and what `git.status` lists after them."""
     entries = git.status()
     results = run_checks(checks, timeout)
     known = git.status()
@@ -52,10 +50,9 @@ def judge_work(task, start, settings):
         card.save(task.card)
         source = card.path(task.card.id)
         problems.append(f"{source} was changed. Only tdn edits it, and tdn has put it back.")
-    # Git does not show a change to a file that is ignored, or that was untracked from the beginning.
+    # External: Git does not show a change to a file that is ignored or was already untracked.
     if config.read(config.PROJECT) != settings.project:
         problems.append(f"{config.PROJECT} was changed. It belongs to the user; put it back as it was.")
-    # Three dots: compare with what was merged from the target, so its own cards do not count.
     changed = own_files(start, commit) & own_files(f"{task.target}...{commit}")
     if changed:
         names = "\n".join(f"  {name}" for name in sorted(changed))
@@ -74,7 +71,7 @@ def card_is_intact(expected):
 
 def judge_checks(task, results):
     problems = []
-    for check, result in zip(task.card.done_when, results):
+    for check, result in zip(task.checks, results):
         if not result.ok:
             output = tail(result.stdout, AGENT_TAIL)
             problems.append(f"Check failed: {check}\n{result.outcome}\n{output}".rstrip())
@@ -82,7 +79,6 @@ def judge_checks(task, results):
 
 
 def judge_side_effects(task, verified):
-    """What running the checks did to the work. This counts whether they pass or fail."""
     problems = []
     changed = git.tracked(git.status() - task.known)
     if changed:

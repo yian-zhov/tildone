@@ -1,4 +1,3 @@
-"""A temporary repository and a scripted agent, shared by the tests that run tdn."""
 import fcntl
 import json
 import os
@@ -13,8 +12,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# Stands in for `claude`. Call N runs steps[N] as a shell script in the working directory. Whatever the
-# script prints replaces the normal JSON result, and its exit code becomes the agent's.
 FAKE_CLAUDE = """#!{python}
 import json, os, pathlib, subprocess, sys
 state = pathlib.Path(os.environ["FAKE_STATE"])
@@ -25,16 +22,15 @@ with calls.open("a") as log:
 steps = json.loads((state / "steps").read_text())
 if number >= len(steps):
     sys.exit("fake claude: unexpected call")
+os.environ["FAKE_CALLS"] = str(calls)
 step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=True)
 print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
 sys.exit(step.returncode)
 """
-# Stands in for the Bash tool in an agent step: `call-bash COMMAND` asks the hooks of this session and runs the
-# command only if none denies it. Every call and its answer go to the file `bash`.
 FAKE_BASH = """#!{python}
 import json, os, pathlib, subprocess, sys
 state, command = pathlib.Path(os.environ["FAKE_STATE"]), sys.argv[1]
-args = json.loads((state / "calls").read_text().splitlines()[-1])["args"]
+args = json.loads(pathlib.Path(os.environ["FAKE_CALLS"]).read_text().splitlines()[-1])["args"]
 payload = json.dumps({{"tool_name": "Bash", "tool_input": {{"command": command}}, "cwd": os.getcwd()}})
 reasons = []
 for entry in json.loads(args[args.index("--settings") + 1])["hooks"]["PreToolUse"]:
@@ -51,7 +47,6 @@ if not reasons:
 """
 WORK = "echo hello > out.txt; git add out.txt; git commit -qm 'feat: add out'"
 CHECK = "test -f out.txt"
-# In an agent step or a Git hook, tdn is the grandparent of the shell.
 KILL_TDN = "kill -9 $(ps -o ppid= -p $PPID)"
 CARD = """---
 id: {id}
@@ -67,8 +62,6 @@ Add out, please.
 
 
 class RunTestCase(unittest.TestCase):
-    """Every test has its own repository, so the classes can run in separate processes."""
-
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -86,7 +79,7 @@ class RunTestCase(unittest.TestCase):
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
             "FAKE_STATE": str(self.temp),
-            "XDG_CONFIG_HOME": str(self.temp / "config"),  # never the real user's configuration
+            "XDG_CONFIG_HOME": str(self.temp / "config"),
         }
         self.git("init", "-q")
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -122,7 +115,6 @@ class RunTestCase(unittest.TestCase):
                 path.write_text(value if isinstance(value, str) else json.dumps(value))
 
     def settings(self, number=0):
-        """The settings that the agent got in one call."""
         args = self.calls()[number]["args"]
         return json.loads(args[args.index("--settings") + 1])
 
@@ -137,7 +129,6 @@ class RunTestCase(unittest.TestCase):
         )
 
     def resume(self, *args, steps=(), stdin=""):
-        """Resume with agent steps that follow the calls already made."""
         steps = ["exit 99"] * len(self.calls()) + list(steps)
         return self.tdn(*args, steps=steps, stdin=stdin, verb="resume")
 
@@ -148,13 +139,12 @@ class RunTestCase(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def kill_from_hook(self, name, condition, *args, steps, status=0):
-        """Run tdn and kill it from a Git hook, the first time that the condition holds there."""
+    def kill_from_hook(self, name, condition, *args, steps, status=0, verb="run"):
         pid = self.temp / "git-pid"
         hook = self.hook(
             name, f"{condition} || exit 0\n{KILL_TDN}\necho $PPID > {shlex.quote(str(pid))}\nexit {status}"
         )
-        result = self.tdn(*args, steps=steps)
+        result = self.tdn(*args, steps=steps, verb=verb)
         self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
         self.wait_for(lambda: pid.exists() and pid.read_text().strip(), "the hook")
         self.assert_dies(pid)
@@ -182,7 +172,6 @@ class RunTestCase(unittest.TestCase):
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def bash_calls(self):
-        """What the agent tried with `call-bash`: each command, and why it was denied or an empty text."""
         path = self.temp / "bash"
         calls = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
         return [(call["command"], "\n".join(call["reasons"])) for call in calls]
@@ -228,13 +217,10 @@ class RunTestCase(unittest.TestCase):
 
 
 def work_on(name):
-    """An agent step that does the work of a card in ListTestCase."""
     return f"echo {name} > {name}.txt; git add {name}.txt; git commit -qm 'feat: {name}'"
 
 
 class ListTestCase(RunTestCase):
-    """Several cards. Each one is done when the file with its name exists."""
-
     def card(self, name, *deps, status="open", check=None):
         text = CARD.format(id=name, status=status, deps="".join(f"\n- {dep}" for dep in deps))
         self.write(f".tildone/tasks/{name}.md", text.replace(CHECK, check or f"test -f {name}.txt"))
@@ -254,17 +240,14 @@ class ListTestCase(RunTestCase):
         return json.loads(self.list_file().read_text())
 
     def commits(self):
-        """The commits of main by their subject, the newest first."""
         lines = self.git("log", "--format=%s%x09%H", "main").splitlines()
         return dict(line.split("\t") for line in lines)
 
     def closed(self):
-        """The cards in the order in which they were delivered."""
         prefix = "chore: close task "
         return [subject[len(prefix):] for subject in reversed(self.commits()) if subject.startswith(prefix)]
 
     def assert_finished(self, result, *names):
-        """Every card is delivered, and nothing is left of the list."""
         self.assert_exit(result, 0)
         self.assertIn(f"All {len(names)} tasks are done: {', '.join(names)}.", result.stdout)
         self.assertEqual(self.git("branch", "--show-current"), "main")
@@ -276,14 +259,12 @@ class ListTestCase(RunTestCase):
             self.assertIn("after: exit 0", self.read(f".tildone/receipts/{name}.md"))
 
     def assert_stopped(self, result, code, text, branch="main"):
-        """The list stopped with this report, on this branch, and can be resumed."""
         self.assert_exit(result, code)
         self.assertIn(text, result.stdout)
         self.assertEqual(self.git("branch", "--show-current"), branch)
         self.assertTrue(self.list_file().exists())
 
     def assert_not_started(self, result, message, calls=0):
-        """Refused, and nothing was created."""
         self.assert_refused(result, message, calls=calls)
         self.assertEqual(self.states(), [])
         self.assertFalse(self.list_file().exists())

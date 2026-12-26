@@ -1,12 +1,3 @@
-"""The hook Claude Code runs before each Bash command: JSON on stdin, a denial on stdout.
-
-Its argument is a JSON object that agent.py writes: each built-in rule that is on, with the user's own message
-or null, the commands that the user approved, the checks of the task, the root of the working tree, and the file
-for the outbound commands that are blocked.
-
-Started as a file with `python -I`, so that nothing in the user's repository is imported. An error exits
-with 2, which Claude Code treats as a refusal: a rule that cannot run never lets a command through.
-"""
 import json
 import os
 import pathlib
@@ -37,11 +28,9 @@ def main():
 
 
 def judge(name, command, in_root, given):
-    """Return why one rule blocks the command, or None."""
     message = given["messages"][name]
     if name != OUTBOUND:
         return RULES[name](command, message)
-    # Only the whole call counts, and tdn runs the checks itself in any case.
     if in_root and command.strip() in [*given["approved"], *given["checks"]]:
         return None
     reason = RULES[name](command, message, given["approved"])
@@ -55,4 +44,5 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         print(f"tdn hook: {type(error).__name__}: {error}", file=sys.stderr)
+        # External: Claude Code treats exit code 2 of a hook as a refusal.
         sys.exit(2)

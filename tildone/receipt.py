@@ -1,4 +1,3 @@
-"""The receipt: what was checked, on which commit, and what the result was."""
 import pathlib
 
 RECEIPTS = pathlib.Path(".tildone/receipts")
@@ -35,7 +34,7 @@ def render(task, verified, after, settings, finished, changed):
     ]
     if is_weak(task.before) and not task.fix:
         lines += ["", f"Note: {WEAK}."]
-    for check, old, new in zip(task.card.done_when, task.before, after):
+    for check, old, new in zip(task.checks, task.before, after):
         lines += [
             "",
             f"    {check}",
@@ -49,18 +48,39 @@ def render(task, verified, after, settings, finished, changed):
     return "\n".join(lines)
 
 
+def group_path(name):
+    return RECEIPTS / f"group.{name}.md"
+
+
+def render_group(todo, cards, verified, checks, results, finished, changed):
+    lines = [
+        f"# Receipt: a group of {len(cards)} tasks",
+        "",
+        *(f"- {found.id}: {found.title}" for found in cards),
+        "",
+        f"- Target branch: {todo.target}",
+        f"- Base commit: {todo.base}",
+        f"- Verified commit: {verified}",
+        f"- Finished: {finished:%Y-%m-%dT%H:%M:%SZ}",
+        "",
+        "## Checks",
+    ]
+    for check, result in zip(checks, results):
+        lines += ["", f"    {check}", "", f"- {result.outcome} ({result.seconds:.1f} s)"]
+    lines += ["", "## Changed files", "", *(f"- {name}" for name in changed), ""]
+    return "\n".join(lines)
+
+
 def without_files(text):
     return text.partition("\n## Changed files\n")[0]
 
 
 def with_pull_request(text, address):
-    """Add the address once, however often a delivery is resumed."""
     line = f"\n{PULL_REQUEST}{address}"
     return text if line in text else text.replace("\n- Base commit: ", f"{line}\n- Base commit: ", 1)
 
 
 def pull_request(card_id):
-    """The address of the pull request that a private card's work went to, or None."""
     source = path(card_id)
     lines = source.read_text(encoding="utf-8").splitlines() if source.exists() else []
     return next((line[len(PULL_REQUEST):] for line in lines if line.startswith(PULL_REQUEST)), None)

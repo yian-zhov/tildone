@@ -12,7 +12,6 @@ LISTED = "tried these commands"
 
 
 def bash(command):
-    """An agent step that gives one command to the Bash tool."""
     return f"call-bash {shlex.quote(command)}"
 
 
@@ -30,7 +29,6 @@ class RemoteTestCase(RunTestCase):
         return [bool(reason) for _, reason in self.bash_calls()]
 
     def approvals(self, card="add-out"):
-        """The lines of the receipt that name an approval."""
         lines = self.read(f".tildone/receipts/{card}.md").splitlines()
         return [line for line in lines if line.startswith("- Approved")]
 
@@ -203,7 +201,6 @@ class ListApprovalTest(RemoteTestCase, ListTestCase):
         self.assert_stopped(result, 1, "Stopped at b.", branch="tdn/b")
         self.assertEqual(self.denials(), [True])
         self.assertIn("Round 1 of 1", result.stdout.split("Task b")[1])
-        # The next start of tdn reads the file again: by then the user may have edited it.
         self.assert_finished(self.resume(steps=[f"{work_on('b')}; {bash(PUSH)}"]), "a", "b")
         self.assertEqual(self.denials(), [True, False])
 
@@ -219,10 +216,7 @@ class ListApprovalTest(RemoteTestCase, ListTestCase):
 
 
 class PullRequestApprovalTest(PullRequestTestCase):
-    """tdn pushes the work itself. Only what the agent sends out needs an approval."""
-
     def outward(self, pull):
-        """Everything that GitHub gets with the pull request."""
         return json.dumps([pull, self.on_remote("log", "-p", "--format=%B", f"main..{pull['headRefName']}")])
 
     def receipt(self, pull):

@@ -158,8 +158,6 @@ class OutboundTest(unittest.TestCase):
 
 
 class ApprovalTest(unittest.TestCase):
-    """The hook compares the whole call with each approval."""
-
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

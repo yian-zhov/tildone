@@ -1,8 +1,8 @@
-"""The configuration: defaults, then the user file, the project file and the command line."""
 import json
 import os
 import pathlib
 from dataclasses import dataclass
+from typing import Optional
 
 from tildone import approval, card
 from tildone.rules import OUTBOUND, PLACEHOLDERS, RULES
@@ -17,13 +17,9 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Options:
-    """What the user says in one start of tdn.
-
-    The user file is read only once, so an agent that changes it approves nothing for a later card.
-    """
-    limits: dict  # by name; None: not given on the command line
-    allow: tuple  # commands that the command line approves
-    user: bytes  # the user file, or None
+    limits: dict
+    allow: tuple
+    user: bytes
 
 
 @dataclass(frozen=True)
@@ -31,26 +27,38 @@ class Config:
     attempts: int
     agent_timeout: int
     check_timeout: int
-    checks: tuple  # what every new task in this project must pass
-    messages: dict  # built-in rules that are on: name -> the user's text, or None
-    commands: dict  # rules the user added: name -> shell command
-    turned_off: tuple  # built-in rules that are off
-    approved: tuple  # each outbound command that the user approved, with where that was
-    project: bytes  # the project file as the agent must leave it, or None
+    checks: tuple
+    groups: bool
+    setup: Optional[str]
+    messages: dict
+    commands: dict
+    turned_off: tuple
+    approved: tuple
+    project: bytes
 
 
 def options(limits, allow):
-    """Read the user file, and check the approvals of the command line."""
     for command in allow:
         if approval.problem(command):
             raise ConfigError(f"--allow: {approval.problem(command)}")
     return Options(limits, tuple(command.strip() for command in allow), read(user_path()))
 
 
+def pack(options):
+    user = None if options.user is None else options.user.decode("utf-8")
+    return {"limits": options.limits, "allow": options.allow, "user": user}
+
+
+def unpack(fields):
+    user = None if fields["user"] is None else fields["user"].encode("utf-8")
+    return Options(fields["limits"], tuple(fields["allow"]), user)
+
+
 def load(options, project):
-    """Merge the user file, the content of a project file or None, and the command line."""
     layers = [(user_path(), options.user), (PROJECT, project)]
-    values = {**LIMITS, "checks": (), "allow": (), "rules": {name: True for name in RULES}}
+    values = {
+        **LIMITS, "checks": (), "allow": (), "groups": False, "setup": None, "rules": {name: True for name in RULES},
+    }
     for path, data in layers:
         if data is not None:
             try:
@@ -105,7 +113,7 @@ def unique(pairs):
 def merge(values, layer, is_user):
     for name, value in layer.items():
         if name in LIMITS:
-            if type(value) is not int or value < 1:  # a bool is an int too
+            if type(value) is not int or value < 1:
                 raise ValueError(f"{name}: must be a positive whole number")
             values[name] = value
         elif name == "checks":
@@ -116,6 +124,17 @@ def merge(values, layer, is_user):
             if not is_user:
                 raise ValueError("allow: only the user file may approve commands")
             values[name] = allowed(value)
+        elif name == "groups":
+            if not isinstance(value, bool):
+                raise ValueError("groups: must be true or false")
+            values[name] = value
+        elif name == "setup":
+            if is_user:
+                raise ValueError("setup: only a project file may name the command")
+            if not isinstance(value, str):
+                raise ValueError("setup: must be a shell command")
+            card.check_line(name, value)
+            values[name] = value
         elif name == "rules":
             if not isinstance(value, dict):
                 raise ValueError("rules: must be an object with a rule's name for each key")
@@ -164,7 +183,7 @@ def merge_rule(rules, name, setting, is_user):
     if name == OUTBOUND and not setting and not is_user:
         raise ValueError(f"{key}: only the user file may turn this rule off")
     if setting and rules[name] is not False:
-        return rules[name]  # already on, perhaps with the user's own message or command
+        return rules[name]
     return setting
 
 

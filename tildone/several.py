@@ -1,12 +1,11 @@
-"""Carry several cards to a verified finish, one after another, in the order of their dependencies."""
 import contextlib
 from dataclasses import replace
 
-from tildone import approval, card, close, config, git, state
+from tildone import approval, card, close, config, git, state, worktree
 from tildone.errors import CannotStart
 from tildone.run import (
-    branch_exists, carry, check_deps, check_open, enter_repository, find_target, is_private, prepare, refuse_branch,
-    refuse_dirty,
+    branch_exists, card_on, carry, check_deps, check_open, enter_repository, find_target, is_private, prepare,
+    refuse_branch, refuse_dirty,
 )
 
 
@@ -21,9 +20,13 @@ def run_several(names, checks, options):
 
 
 def fitting_cards(names, checks):
-    """The cards, if the whole list can run. The conditions are judged in the order that docs/design.md gives."""
     cards = [named_card(name) for name in names]
     earlier = state.load_list()
+    if earlier and earlier.branch:
+        raise CannotStart(
+            f"an earlier group is not finished: {', '.join(earlier.cards)}\n`tdn resume` continues it. "
+            f"These commands drop it, with all work that is only there:\n{worktree.how_to_drop(earlier)}"
+        )
     if earlier:
         raise CannotStart(
             f"an earlier list is not finished: {', '.join(earlier.cards)}\n`tdn resume` continues it. "
@@ -37,7 +40,7 @@ def fitting_cards(names, checks):
     for found in cards:
         refuse_branch(found.id)
         check_open(found)
-        is_private(found.id)  # refuses a half-ignored .tildone/
+        is_private(found.id)
     for found in cards:
         check_deps(found, listed=names)
     return cards
@@ -58,7 +61,6 @@ def named_card(name):
 
 
 def in_order(cards):
-    """The ids, each after its dependencies. Where that leaves a choice, the one given first goes first."""
     order, left = (), {found.id: found.deps for found in cards}
     while left:
         ready = [name for name, deps in left.items() if not any(dep in left for dep in deps)]
@@ -70,7 +72,6 @@ def in_order(cards):
 
 
 def circle(waiting):
-    """Every card in `waiting` depends on another one there, so following them leads to a circle."""
     path = [next(iter(waiting))]
     while path.count(path[-1]) == 1:
         path.append(next(dep for dep in waiting[path[-1]] if dep in waiting))
@@ -78,7 +79,6 @@ def circle(waiting):
 
 
 def go_on(todo, options, lock):
-    """Start each card that is not done, from the target branch, which is checked out."""
     for number, name in enumerate(todo.cards):
         with watched(todo, name, todo.cards[number + 1:]):
             if status(name, todo.target) != "done":
@@ -100,7 +100,6 @@ def start(todo, name, options, lock):
 
 
 def deliver(todo, task):
-    """Clean up after a delivered card, and return the list with the untracked files that its checks left."""
     untracked = task.known - git.tracked(task.known)
     left = frozenset(entry for entry in untracked if not entry[3:].startswith(".tildone/"))
     todo = state.save_list(replace(todo, known=left))
@@ -110,10 +109,6 @@ def deliver(todo, task):
 
 @contextlib.contextmanager
 def watched(todo, name, coming):
-    """Work on one card. If the list stops there, say how far it came.
-
-    It also stops if a card in `coming` changed, because Git shows that only for a committed card.
-    """
     before = {each: config.read(card.path(each)) for each in coming}
     try:
         yield
@@ -142,7 +137,6 @@ def warning(name, changed):
 
 
 def report(todo, name, changed):
-    """Say which cards are done. A card that just changed is not one of them, whatever it says."""
     done = [each for each in todo.cards if each not in changed and status(each, todo.target) == "done"]
     left = [each for each in todo.cards if each not in done and each != name]
     where = "after" if name in done else "at"
@@ -150,27 +144,17 @@ def report(todo, name, changed):
     if not state.list_path().exists():
         print("No list is saved; to try again, give the same command.")
     elif not (branch_exists(name) and status(name, f"tdn/{name}") == "active"):
-        # Once the work on a card has begun, the message about that task says how to continue.
         print(f"To continue: tdn resume {left[0] if left and name in done else name}")
 
 
 def status(name, branch):
-    """What a card says on a branch. A card that Git does not track is private or new: its file counts everywhere."""
     try:
         if git.head()[0] != branch:
-            found = card_on(branch, name)
+            found = card_on(f"refs/heads/{branch}", name)
             if found:
                 return found.status
             if git.run("ls-files", "--", str(card.path(name))):
-                return None  # only the task branch that is checked out has it
+                return None
         return card.load(name).status
     except card.CardError:
-        return None  # the card is read again when it is its turn, and the error is shown then
-
-
-def card_on(branch, card_id):
-    """The committed card on a branch, or None."""
-    revision, source = f"refs/heads/{branch}", card.path(card_id)
-    if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
         return None
-    return card.parse(git.run("show", f"{revision}:{source}"))
