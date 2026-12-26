@@ -1,7 +1,8 @@
 # TilDone design
 
 Status: the first version's scope is decided. [`tdn fix`](#fix) and [several tasks](#several-tasks) in one run are added
-to it. The README says which parts work today.
+to it. Delivery as a [pull request](#pull-requests) is designed, but not built yet. The README says which parts work
+today.
 
 ## Problem
 
@@ -25,7 +26,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 ## Non-goals for the first version
 
 - Running agents across several machines.
-- Pull request stacks, review bots and merge queues.
+- Pull request stacks, review bots and merge queues. One task as one [pull request](#pull-requests) is planned.
 - Requiring tasks to be grouped.
 - Running tasks in parallel. [Several tasks](#several-tasks) run one after another.
 - Formal models such as TLA+.
@@ -88,7 +89,8 @@ agent does the work, but its own word is never the evidence.
    attempts.
 5. **Close:** write the receipt and mark the card `done`. A failed or skipped check keeps it open.
 
-The first version delivers directly to the branch the user chose. Pull request delivery is a later pack.
+The first version delivers directly to the branch the user chose. Delivery as a [pull request](#pull-requests) is
+planned as an option of the same commands.
 
 ## Resume
 
@@ -387,6 +389,118 @@ when it switches branches. Cards that are not committed work too. Each one enter
 - Writing the cards. A list runs without questions only because the user has already settled each card's checks.
 - A command to change or drop a list. Deleting one file drops it, and `tdn run` starts a new one.
 
+## Pull requests
+
+**Planned: nothing in this section works yet.**
+
+`tdn run --pr` and `tdn fix --pr` deliver the verified work as a pull request on GitHub and leave the target branch
+alone. The task is finished when the pull request is open, and the command exits with 0. `tdn` does not wait for CI, a
+review or the merge, because they can take days and other people decide them.
+
+`tdn` itself pushes the branch, and opens the pull request with GitHub's `gh` command. The agent is still told not to
+push. `--pr` exists only on the command line: pushing publishes work, and a project file that came with a clone must
+not turn that on.
+
+`--pr` takes one task. With several cards `tdn` exits with 2, because each card builds on the ones before it, and
+their work would not be in the target branch yet.
+
+### Before the work
+
+A run that cannot deliver should not cost an agent session. If one of these conditions fails, `tdn` exits with 2 and
+has created nothing:
+
+1. The target branch has an upstream branch in a GitHub repository. The task branch is pushed to that repository, and
+   the pull request asks to merge into that upstream branch.
+2. `gh` is installed and can list the pull requests of that repository. This also shows that the user is logged in.
+3. After a fetch, the target branch is at the same commit as its upstream. If it is behind, the work would start from
+   old code. If it is ahead, the pull request would hold commits that are not part of the task.
+4. The remote has no branch with the name of the task branch, and it accepts a push as a dry run.
+
+`tdn` then prints the repository, the branch names and what will be visible there. It does not ask, because `--pr` is
+the user's decision.
+
+### What becomes visible
+
+| | Committed card | Private card |
+|---|---|---|
+| Remote branch | `tdn/<id>` | `tdn/` and a random name, chosen once for the task |
+| Commits | the work, the card and the receipt | the work only |
+| Title | the card's title | the subject of the first commit; for a fix, the first one after the reproduction |
+| Text | the card's text, and the receipt without the list of changed files | the subjects of the commits, the base and the verified commit, and how many checks passed |
+
+The text never holds the output of a check, because it can contain secrets.
+
+The id of a new card is made from its title, so a private card needs another branch name. Its checks are private too,
+so the text only counts them. The local branch is still `tdn/<id>`, and Git writes that name into the message of a
+merge commit. If a commit message contains it, `tdn` stops with exit code 1 before it pushes anything. It cannot judge
+the rest of what the agent commits. It tells the agent that the commits will be published and must not quote the task.
+
+### Delivery
+
+When every check has passed, `tdn` closes the task on its own branch, pushes that branch and opens the pull request.
+It then switches to the target branch, deletes the local task branch and prints the address of the pull request.
+
+- **The target moved meanwhile.** The pull request is opened anyway. A direct delivery refuses here, because `tdn`
+  moves the branch itself. The merge of a pull request is not in its hands, and the target can also move later. The
+  text names the commit that was checked. Only if the target no longer contains the base commit does `tdn` stop with
+  exit code 1.
+- **The push or the pull request fails.** The command ends with exit code 1, and `tdn resume` continues from there.
+  The closed task is not undone, because a push can arrive and still report an error.
+- **The remote branch is never overwritten.** `tdn` does not force a push.
+
+This step takes a verified commit, the place to deliver it, a title and a text, and knows nothing about cards. It
+makes sure that the remote branch is at that commit and has exactly one pull request. Task groups can use it later.
+
+### Until the merge
+
+A committed card is `done` in the pull request and still `open` on the target branch. The target branch shows it as
+`done` after the merge and a pull. Until then:
+
+- A card that depends on it cannot start, as for any dependency that is not `done`.
+- The card itself cannot run again, with or without `--pr`. `tdn` refuses a card whose task branch it knows on a
+  remote. A list stops there too.
+
+A private card has no copy in the pull request. `tdn` writes the address of the pull request into the private receipt
+and then marks the card `done`. When another card depends on it, `tdn` asks GitHub: the pull request must be merged,
+and the target branch must contain the merge commit. It does not look for the task's own commits, because a squash
+merge replaces them.
+
+If a reviewer asks for changes, the user switches to the remote branch, commits and pushes, as with any pull request.
+The receipt still names the commit that `tdn` checked, and `tdn` does not judge later ones. If the pull request is
+closed without a merge, the user can start again: delete the branch on GitHub, run `git fetch --prune` and, for a
+private card, set it back to `open`.
+
+### Resuming a delivery
+
+`tdn resume` needs no option. The saved state gets the place of delivery and, once the checks have passed, the commit
+to deliver. State written by an earlier version has neither, so those tasks are delivered directly, as before.
+
+Without a commit to deliver, the task is resumed like any other. With one, the state says what to deliver, and GitHub
+says how far it came. `tdn` looks first for a pull request whose last commit is the one to deliver:
+
+| Found on GitHub | What resume does |
+|---|---|
+| that pull request, open or merged | only cleans up |
+| that pull request, closed without a merge | stops with 1; the user reopens it and resumes, or deletes the task branch to give up the work |
+| no such pull request; the remote branch is at the commit | opens the pull request |
+| no such pull request and no remote branch | pushes the branch and opens the pull request; stops with 1 if `tdn` had already pushed it, because someone deleted it |
+| no such pull request; the remote branch is at another commit | stops with 1 and changes nothing |
+
+So a second pull request is never opened. An earlier one from a branch with the same name ends at another commit and
+is not mistaken for this one.
+
+A hook or GitHub can refuse a push because of what is in the work. The user must then change it. The message says how
+to remove the commit that closed the task; after that, `tdn resume` judges the branch like any interrupted task.
+
+### Not included
+
+- Waiting for CI or reviews, merging, or choosing how to merge. After a squash merge, the commits that the receipt
+  names are only in the pull request.
+- Stacks, review bots and merge queues.
+- Pushing to a fork, and hosts other than GitHub.
+- Draft pull requests, and the repository's pull request template.
+- Changing an unfinished task from direct delivery to a pull request, or back.
+
 ## Rules
 
 A rule can block an action only if it meets all of these:
@@ -457,6 +571,11 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 | Each task of a list is delivered before the next one starts | the next one builds on verified work, and a failure costs only its own task |
 | The first task that is not finished stops the list | its work stays checked out, and later cards may need it |
 | A list does not record which cards are done | the cards say so, also when the user finished one in another way |
+| A task with `--pr` is finished when the pull request is open | the merge depends on other people and can take days |
+| `--pr` is only a command-line option | publishing work is the user's decision each time |
+| `tdn` uses `gh` to open the pull request | the user is already logged in there, and `tdn` never handles a token |
+| A card in a pull request is `done` on the target only after the merge | the next card must build on work that is there |
+| A private card gives a pull request no name, title or text | the user chose to keep it out of the repository |
 
 ## Open questions
 
