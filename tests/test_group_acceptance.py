@@ -51,6 +51,13 @@ class FailedAcceptanceTest(GroupTestCase):
         self.commit_in(self.acceptance, "repair.txt")
         self.assert_delivered(self.resume(), "a", "b")
 
+    def test_a_group_that_the_user_merged_is_not_accepted_by_that(self):
+        self.git("merge", "-q", "--ff-only", BRANCH)
+        result = self.resume()
+        self.assert_exit(result, 1)
+        self.assertIn("The group is not accepted", result.stderr)
+        self.assertEqual(self.branches(), ["main", BRANCH])
+
     def test_the_acceptance_does_not_run_beside_a_repair(self):
         waits = f"{self.touch('began')}; {self.until_file('go')}; echo x > repair.txt; git add .; git commit -qm x"
         process = self.started(

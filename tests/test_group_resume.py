@@ -178,8 +178,11 @@ class KilledTest(GroupTestCase):
         self.assertEqual(self.on_branch("main", "b"), "done")
         self.assertEqual(self.trees(), ["repo.tdn-group.a"])
         ran = self.ran()
-        self.assert_delivered(self.resume(), "a", "b")
+        self.git("switch", "-q", "-c", "other")
+        self.assert_exit(self.resume(), 0)
         self.assertEqual(self.ran(), ran)
+        self.assert_cleaned_up()
+        self.assertEqual(self.branches(), ["main", "other"])
 
     def test_an_acceptance_that_passed_runs_again(self):
         self.given("ab", setup=self.log())

@@ -72,6 +72,9 @@ class InterruptTest(RunningGroupTestCase):
         self.assertTrue(self.is_running("agent-a"))
         self.assert_stops(process, signal.SIGINT)
 
+    def test_ctrl_c_while_the_signal_that_stops_a_task_is_ignored(self):
+        self.assert_stops(self.two_agents(ignored=(signal.SIGTERM,)), signal.SIGINT)
+
     def test_a_terminal_that_sends_more_than_one_signal(self):
         self.assert_stops(self.two_agents(), *[signal.SIGHUP, signal.SIGTERM] * 10)
 
