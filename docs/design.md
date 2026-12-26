@@ -1,8 +1,9 @@
 # TilDone design
 
 Status: the first version's scope is decided. [`tdn fix`](#fix) and [several tasks](#several-tasks) in one run are added
-to it. Delivery as a [pull request](#pull-requests) and [task groups](#task-groups) are designed, but not built yet. The
-README says which parts work today.
+to it. Delivery as a [pull request](#pull-requests), [task groups](#task-groups) and the rule for
+[unapproved outbound commands](#unapproved-outbound-commands) are designed, but not built yet. The README says which
+parts work today.
 
 ## Problem
 
@@ -289,7 +290,8 @@ A card starts when the one before it is delivered and its branch is deleted. It 
 - It begins at the target branch as it is then, with the earlier cards' work in it. That is also where its checks run
   before any work.
 - The card is read again. It must be `open`, and all of its dependencies must be `done`.
-- The configuration files are read again, so each card keeps the project file that it started with.
+- The configuration files are read again, so each card keeps the project file that it started with. Once there are
+  [approvals](#approval), the user file is read only once for the whole list.
 - Uncommitted files stop it, with one exception: untracked files that were there after the last checks of the card
   before it. Many checks leave such files, and `tdn` already does not count them as the agent's.
 
@@ -703,15 +705,151 @@ A rule can block an action only if it meets all of these:
 
 | Kind | Example | Treatment |
 |---|---|---|
-| Clear verdict | a wait loop with no upper bound | block |
+| Clear verdict | a wait loop with no upper bound, a push | block |
 | Only a sign | "done" with no recorded check | ask for evidence |
 | Needs judgment | "fix the root cause" | documentation |
 
 Rules can also be retired. When one no longer earns its cost, it is removed and the reason is recorded.
 
 The first rule blocks unbounded waits; [rules.md](rules.md) has its measured error rate. Closing without
-evidence needs no rule, because `tdn` decides that itself. The next candidate is unapproved outward or
-destructive actions.
+evidence needs no rule, because `tdn` decides that itself. The next rule is for
+[outbound commands](#unapproved-outbound-commands) that the user did not approve. Destructive commands on the user's own
+computer were a candidate too, and [did not qualify](#what-is-not-blocked).
+
+### Unapproved outbound commands
+
+**Planned.** Nothing in this section works yet.
+
+The rule `unapproved-outbound` blocks a command that changes something outside this computer, unless the user approved
+exactly that command. A task does not need one: `tdn` delivers the work itself, also as a
+[pull request](#pull-requests), and already tells the agent not to push.
+
+#### What is blocked
+
+| Command | Except |
+|---|---|
+| `git push` in any form, also to force or to delete | with `--dry-run`; to a remote that is given as a path on this computer |
+| `gh` when it creates, changes or deletes something on GitHub: pull requests, issues, releases, repositories, workflows and their runs, gists, secrets, variables, labels, caches | with `--dry-run` |
+| `gh api` with a method that writes, with fields and no method (which `gh` sends as a `POST`), or with a GraphQL mutation | `gh api markdown`, which only renders text |
+
+The commands are read as for `unbounded-wait`: also inside `$(...)`, `bash -c` and a heredoc for a shell. Text that
+cannot be read is allowed.
+
+#### Approval
+
+Only the user can approve, in two places:
+
+- `--allow "<command>"` on `tdn run`, `tdn fix`, `tdn group` and `tdn resume`; repeatable, and only for that one run of
+  `tdn`;
+- `"allow": ["<command>", ...]` in the user file, for every repository. `--allow` adds to this list.
+
+The agent cannot approve, and neither can a project file: there, `allow` is an error, and so is turning this rule off. A
+project file can still turn it on. `tdn` reads the approvals once, when it starts, also for a list or a group, and
+prints them before the work. So an agent that edits the user file cannot approve anything for the next card.
+
+**An approval is compared as text.** The whole text of the call must be the approved command, apart from spaces around
+it, and the call must start in the root of the working tree in which `tdn` started the agent. For one task or a list,
+that is the root of the repository; in a [group](#task-groups), it is the root of the task's own working tree. After
+`--allow "git push origin docs"`:
+
+| Call | Result |
+|---|---|
+| `git push origin docs` | allowed |
+| `git push origin docs && git push origin main` | blocked |
+| `cd ../other && git push origin docs` | blocked |
+| `git push --force origin docs` | blocked |
+| `git push origin docs 2>&1 \| tail` | blocked; the message says to run the approved command alone |
+
+There are no patterns. An approval must be one line of printable text without `*`, which Claude Code would read as a
+pattern. Anything else is an error before `tdn` creates anything.
+
+An approval covers the command, not what it leads to. The agent may have written the file that `--body-file` names, or
+changed the address of a remote.
+
+**A check counts as approved,** compared in the same way. `tdn` runs the checks itself, before and after the work, so
+blocking the agent from running one would protect nothing. This also holds for checks from a project file, which `tdn`
+runs in any case.
+
+**Approvals do not carry over.** `tdn resume` needs `--allow` again, as it does the limits. In a list or a group,
+`--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt.
+
+#### Claude Code's own permissions
+
+The rule comes before them and does not replace them. It only blocks. It matters to users whose own settings allow such
+commands.
+
+`claude -p` cannot ask, so it refuses a command that no setting allows. Without more, `--allow` would therefore do
+nothing for a user with default settings. So `tdn` also adds the approved commands to the allowed commands of that
+session, as it does the checks. A `deny` or `ask` entry in the user's own settings still wins.
+
+#### What the agent and the user see
+
+The message names the blocked command and the approved ones, if any. It tells the agent not to try another form, to go
+on without the command, and to leave the work committed if that is impossible. As with every built-in rule, the user can
+replace the text; `{command}` stands for the blocked command. If there are approvals, the prompt lists them, so that it
+does not forbid a push that the user approved.
+
+The agent cannot solve this alone. So when a task ends unfinished, `tdn` prints the commands that the rule blocked, and
+the `tdn resume` command that approves them. They are not in the receipt, because they can contain secrets.
+
+The receipt gets one line for each approval that the task has had: `- Approved: <command> (command line)` or
+`(user file)`. It says what was approved, not what was run. Receipts are usually committed, so an approval must not
+contain a secret.
+
+#### What the samples show
+
+Measured in December 2026 as in [rules.md](rules.md#how-often-it-is-wrong): Bash commands from the last 30 days of one
+developer's transcripts, each counted once, in two samples with no command in common. A prototype was corrected on the
+first sample only.
+
+| | First sample | Second sample |
+|---|---|---|
+| Transcript files | 8,505 | 8,506 |
+| Commands issued | 492,409 | 498,068 |
+| Different commands | 469,128 | 470,517 |
+| Could not be read | 54 | 47 |
+| Blocked | 3,146 | 3,056 |
+| of these, `git push` | 1,499 | 1,477 |
+| of these, `gh` | 1,713 | 1,650 |
+| Blocked wrongly | 0 | 5 |
+
+A command can contain both, so the two rows add up to more than the total. For every blocked command, the remote or the
+`gh` action was checked, and 60 of each kind in the second sample were read. The 5 wrong ones push to a repository that
+the same command had just created for a test, by the name of its remote. The two exceptions for paths and
+`gh api markdown` come from the first sample.
+
+- **Unapproved attempts are real, but no harm was seen.** That machine has a guard of its own that wants outbound
+  commands to be approved in advance. It refused 206 calls in 165 transcripts because no approval was on record. In
+  8,019 transcripts, the first message told the agent not to push; no push without a later go-ahead was found in them.
+- **Most of these commands were wanted there.** The transcripts are ordinary sessions, in which agents push and open
+  pull requests. In a task that `tdn` runs, each of them would be blocked, and that is the intention.
+- **What it misses.** Of the allowed commands in the first sample that mention a push or a `gh` action, 40 of each were
+  read. They only quoted it, except for one real push, which was started through another program.
+- **An approved command must stand alone.** Only 1,350 of the 6,202 blocked calls held a single command, so the message
+  has to say it.
+
+#### What is not blocked
+
+| Kind | Different commands, by sample | Why not |
+|---|---|---|
+| `rm -r` outside the repository and the temporary directories | 101 and 37 | Of 30 read, at least 8 would be blocked wrongly: the target was made by the same session, a cache or `/dev/null`. For 7 more this could not be told. In 183 other commands the path was in a variable, so the rule would miss more than it sees. |
+| `git reset --hard`, `git clean`, restoring files | 657 and 728 | A task starts without uncommitted files and on its own branch, so this discards the agent's own work. `git clean -x`, which also deletes ignored files, occurred twice. |
+| `git branch -D` | 118 and 92 | Agents delete their own temporary branches, and Git prints the commit that restores one. |
+| `ssh`, `scp`, `rsync` | 2,665 and 2,030 | The command does not show what happens on the other computer. |
+| `curl` that sends data to another computer | 11 and 11 | Only 3 of the 22 clearly changed something; most were queries or tests. |
+| Cloud tools such as `aws` | 343 and 240 | Verbs do not tell reading from writing: 204 of 733 uses that looked like a write only queried logs. |
+| Publishing a package or an image | 1 and 3 | Clear, but too few to measure. |
+
+`rm -r` inside the repository is ordinary work and was never a candidate. Any of these can become a rule when there are
+numbers for it. A user who wants one now can [add it](../README.md#add-a-rule).
+
+#### Not included
+
+- A sandbox. The rule catches a command that the agent writes openly. It does not see a push in a script, in a program
+  or over `ssh`, or a call of another tool, and it does not stop an agent that wants to get around it.
+- Patterns, or an approval for a kind of command.
+- A question to the user while the agent works. The approval is given before, or with `tdn resume`.
+- Commands that `tdn` runs itself: the checks and the delivery, a push with `--pr` included.
 
 ## Configuration
 
@@ -728,6 +866,7 @@ command line.
 | `groups` | planned: `true` turns [task groups](#task-groups) on |
 | `setup` | planned: the command that prepares the working trees of a group before the checks; project file only |
 | `rules` | by rule name: `false` turns a rule off, `{"message": ...}` replaces its text, `{"command": ...}` adds a rule |
+| `allow` | planned: outbound commands that the user [approves](#approval); user file only |
 
 An added rule is any program that speaks Claude Code's hook protocol, so rules can live in another repository
 and in any language. Only the user file may add one: cloning a repository must not install a hook. The receipt
@@ -774,6 +913,10 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 | A task is checked again if the group branch moved | a check counts only for the tree that is delivered |
 | A group runs one task at a time unless the user asks for more | parallel agents cost more at once, and tasks may share ports or databases |
 | No agent repairs a failed acceptance | no card describes the repair, and `tdn run` can already make one |
+| Only the command line and the user file can approve an outbound command | the agent and a cloned repository must not approve their own actions |
+| An approval is the exact text of the whole call | a pattern or a part of a call could let another command through |
+| An approved command is also allowed in Claude Code | without that, `--allow` does nothing for a user with default settings |
+| `rm -r` outside the repository is not blocked | too many of the blocked commands would be harmless, and most paths cannot be read |
 
 ## Open questions
 
