@@ -2,6 +2,8 @@
 import json
 import shlex
 import shutil
+import subprocess
+import sys
 import unittest
 
 from tests.github import CARD_BRANCH, PullRequestTestCase
@@ -57,6 +59,11 @@ class BeforeTheWorkTest(PullRequestTestCase):
         self.commit_on_remote(CARD_BRANCH)
         self.assert_nothing_begins(f"origin already has a branch {CARD_BRANCH}")
 
+    def test_the_remote_has_the_branch_but_this_clone_follows_only_main(self):
+        self.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+        self.commit_on_remote(CARD_BRANCH)
+        self.assert_nothing_begins(f"origin already has a branch {CARD_BRANCH}")
+
     def test_the_remote_refuses_a_push(self):
         self.git("config", "remote.origin.receivepack", "false")
         self.assert_nothing_begins("git push")
@@ -104,11 +111,15 @@ class DeliveryTest(PullRequestTestCase):
         self.assertEqual(pull["title"], title[:256])
 
     def test_the_target_moves_during_the_work(self):
-        move = "git update-ref refs/heads/main $(git commit-tree main^{tree} -p main -m theirs)"
+        blob = "$(echo theirs | git hash-object -w --stdin)"
+        tree = f"$(printf '100644 blob %s\\ttheirs.txt\\n' {blob} | git mktree)"
+        move = f"git update-ref refs/heads/main $(git commit-tree {tree} -p main -m theirs)"
         result = self.deliver(steps=[f"{move}; {WORK}"])
         before, self.base = self.base, self.git("rev-parse", "main")
         self.assertNotEqual(self.base, before)
         self.assertIn(f"- Base commit: {before}", self.assert_delivered(result)["body"])
+        receipt = self.on_remote("show", f"{CARD_BRANCH}:.tildone/receipts/add-out.md")
+        self.assertEqual(receipt.split("## Changed files\n\n")[1], "- out.txt")
 
     def test_the_target_is_rewritten_during_the_work(self):
         self.git("commit", "-q", "--allow-empty", "-m", "feat: soon gone")
@@ -132,6 +143,32 @@ class DeliveryTest(PullRequestTestCase):
         pull = self.assert_delivered(result)
         self.assertEqual(pull["title"], "Add out")
         self.assertIn("## Reproduction", pull["body"])
+
+
+class WithoutACardTest(PullRequestTestCase):
+    """The two steps can be used for work that is not one card."""
+
+    BRANCH = "tdn-group/some-cards"
+
+    def python(self, *lines):
+        code = "\n".join(["import sys", "from tildone import publish", *lines])
+        return subprocess.run(
+            [sys.executable, "-c", code], cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=60
+        )
+
+    def test_any_commit_can_go_to_any_branch(self):
+        prepare = f"place = publish.prepare('main', {self.BRANCH!r})"
+        publish = f"print(publish.publish({self.base!r}, place, 'Some cards', 'Two of them'))"
+        for _ in range(2):
+            done = self.python(prepare, publish, publish)
+            self.assert_exit(done, 0)
+            self.assertEqual(done.stdout.split(), [self.pulls()[-1]["url"]] * 2)
+            self.assertEqual(self.remote_refs(), {"main": self.base, self.BRANCH: self.base})
+            self.change_pull(state="CLOSED", headRefOid="0" * 40)
+            self.delete_on_remote(self.BRANCH)
+            refused = self.python(prepare)
+            self.assertIn(f"origin already has a branch {self.BRANCH}", refused.stderr)
+            self.git("fetch", "-q", "--prune", "origin")
 
 
 class PrivateCardTest(PullRequestTestCase):
