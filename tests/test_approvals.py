@@ -211,7 +211,9 @@ class ListApprovalTest(RemoteTestCase, ListTestCase):
         self.configure({"attempts": 1})
         self.assert_exit(self.tdn("a", "b", steps=["true"]), 1)
         change = f"echo {shlex.quote(json.dumps({'allow': [PUSH]}))} > {self.user_file}"
-        self.assert_exit(self.resume("--allow", OTHER, steps=[f"{work_on('a')}; {change}", bash(PUSH)]), 1)
+        result = self.resume("--allow", OTHER, steps=[f"{work_on('a')}; {change}", bash(PUSH)])
+        self.assert_exit(result, 1)
+        self.assertEqual(result.stdout.count(f"  {OTHER} (command line)\n"), 1)
         self.assertEqual(self.denials(), [True])
         self.assertIn(f"Bash({OTHER})", self.settings(2)["permissions"]["allow"])
 
