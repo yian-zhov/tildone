@@ -17,7 +17,7 @@ from tildone.state import StateError
 
 EXIT_CODES = """exit codes:
   0    done: every check passed, and the branch has the work, or with --pr a pull request has it
-  1    not done: the card stays open and the work is on its own branch
+  1    not done: the work is on its own branch; with --pr, also when the checks passed but the delivery failed
   2    could not start, or a usage or environment error
   130  interrupted
 """
