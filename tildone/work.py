@@ -1,39 +1,74 @@
-"""The rounds that run and resume share: the agent works, then tdn judges."""
+"""The rounds that run, fix and resume share: the agent works, then tdn judges."""
 import contextlib
 import uuid
 from dataclasses import replace
 
-from tildone import agent, card, close, git, judge, state
-from tildone.errors import NotDone
+from tildone import agent, card, close, git, judge, reproduction, state
+from tildone.errors import CannotContinue, NotDone
 
 
 def settle(task, start, settings):
-    """Judge the branch as it is now, and close the task if nothing is wrong."""
+    """Judge the branch as it is now. If nothing is wrong, confirm the reproduction or close the task."""
+    reproduction.check_target(task)
+    shown = task.reproduction
+    if shown and shown.commit != task.base:
+        start = shown.commit
     problems = judge.judge_work(task, start, settings)
+    if shown:
+        problems += reproduction.judge_files(shown, git.head()[1])
     if problems:
         return task, problems
     verified = git.head()[1]
     after = judge.run_checks(task.card.done_when, settings.check_timeout)
-    problems = judge.judge_checks(task, verified, after)
+    problems = judge.judge_side_effects(task, verified)
     entries = git.status()
     task = state.save(replace(task, known=task.known | (entries - git.tracked(entries))))
+    if task.reproducing:
+        return settle_reproduction(task, verified, after, problems)
+    problems = judge.judge_checks(task, after) + problems
     if not problems:
         close.close(task, verified, after, settings)
     return task, problems
 
 
+def settle_reproduction(task, commit, results, problems):
+    found = reproduction.from_commit(task, commit, results)
+    problems = reproduction.judge(found, task.expected) + problems
+    if problems:
+        return task, problems
+    if not reproduction.is_confirmed(found, task.expected):
+        raise NotDone(
+            "The reproduction is not confirmed. Correct the test and commit it before you resume, "
+            "or start again with a better description."
+        )
+    return state.save(replace(task, reproduction=found)), []
+
+
+def finish(task, start, settings, lock, problems=()):
+    """Take the steps that are left. `problems` are those that resume found in the first of them."""
+    if task.reproducing:
+        task = work(task, start, agent.prompt(task, problems), settings, lock)
+        problems = ()
+    work(task, start, agent.prompt(task, problems), settings, lock)
+
+
 def work(task, start, prompt, settings, lock):
+    """Give one step to a new agent session, until nothing is wrong or the rounds run out."""
+    step, failure = "", "Still failing"
+    if task.reproducing:
+        step, failure = " to reproduce the bug", "The bug is not reproduced"
     session = str(uuid.uuid4())
     task = replace(task, sessions=(*task.sessions, session))
     for number in range(1, settings.attempts + 1):
+        reproduction.check_target(task)
         task = state.save(replace(task, rounds=task.rounds + 1))
-        print(f"Round {number} of {settings.attempts}: the agent is working...")
+        print(f"Round {number} of {settings.attempts}{step}: the agent is working...")
         agent.work(prompt, session, number == 1, task.card.done_when, settings, lock)
         task, problems = settle(task, start, settings)
         if not problems:
-            return
-        prompt = agent.again(problems)
-    raise NotDone(f"Still failing after round {settings.attempts}:\n\n" + "\n\n".join(problems))
+            return task
+        prompt = agent.again(task, problems)
+    raise NotDone(f"{failure} after round {settings.attempts}:\n\n" + "\n\n".join(problems))
 
 
 @contextlib.contextmanager
@@ -45,6 +80,8 @@ def kept_open(task):
         yield
     except (NotDone, agent.AgentError, git.GitError, OSError) as error:
         restore_card(task)
+        if isinstance(error, CannotContinue):
+            raise NotDone(f"{error}\n\nNot done. {where}") from error
         raise NotDone(f"{error}\n\nNot done. {where}\n{how}") from error
     except KeyboardInterrupt:
         restore_card(task)

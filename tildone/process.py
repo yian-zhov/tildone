@@ -18,6 +18,10 @@ class Result:
     def ok(self):
         return self.outcome == "exit 0"
 
+    @property
+    def timed_out(self):
+        return self.outcome.startswith("timed out")
+
 
 def run(command, timeout, stdin="", merge=False, keep=()):
     """Run an argument list, or a string as a shell command. Nothing it started outlives this call.

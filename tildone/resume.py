@@ -1,7 +1,7 @@
 """Continue an interrupted task from what the repository holds now, not from what the last run said."""
 from dataclasses import replace
 
-from tildone import agent, card, close, config, git, state, work
+from tildone import card, close, config, git, state, work
 from tildone.errors import CannotStart, NotDone
 from tildone.run import branch_exists, enter_repository, refuse_dirty
 
@@ -14,12 +14,14 @@ def resume(card_id, options):
             switch_to(task)
             settings = load_settings(task, options)
             with work.kept_open(task):
+                check_reproduction(task)
                 start = recover(task)
                 print(f"Task {task.card.id}, to be delivered to {task.target}. Checking the work as it is now:")
+                reproducing = task.reproducing
                 task, problems = work.settle(task, start, settings)
-                if problems:
+                if problems or reproducing:
                     print("Not finished yet. A new agent session continues.")
-                    work.work(task, start, agent.continue_prompt(task.card, problems), settings, lock)
+                    work.finish(task, start, settings, lock, problems)
         close.clean_up(task)
 
 
@@ -73,6 +75,15 @@ def switch_to(task):
     if git.head()[0] != task.branch:
         refuse_dirty(task.known)
         git.run("switch", "--quiet", task.branch)
+
+
+def check_reproduction(task):
+    shown = task.reproduction
+    if shown and not git.ok("merge-base", "--is-ancestor", shown.commit, "HEAD"):
+        raise NotDone(
+            f"{task.branch} no longer contains {shown.commit}, which shows the bug. "
+            "Restore that commit (`git reflog` lists it)."
+        )
 
 
 def recover(task):

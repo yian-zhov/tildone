@@ -54,6 +54,17 @@ def command_line():
     start = commands.add_parser("run", help="carry one task through", **shared)
     start.add_argument("request", help="what to do, or the id of a card in .tildone/tasks/")
     start.add_argument("--check", **check)
+    fix = commands.add_parser("fix", help="show a bug with a failing check, then fix it", **shared)
+    fix.add_argument("request", metavar="bug", help="what is wrong, or the id of a card in .tildone/tasks/")
+    fix.add_argument("--check", **check)
+    fix.add_argument(
+        "--expect", metavar="TEXT",
+        help="text that the failing output must contain; without it, tdn asks you whether the failure is the bug",
+    )
+    fix.add_argument(
+        "--repro", metavar="CMD",
+        help="shell command that already fails because of the bug; the agent then writes no test for it first",
+    )
     again = commands.add_parser("resume", help="continue an unfinished task", **shared)
     again.add_argument("id", nargs="?", help="needed only when more than one task can be resumed")
     setup = commands.add_parser(
@@ -82,6 +93,10 @@ def main():
             init([check.strip() for check in args.check], args.private)
         elif args.command == "run":
             run(args.request, [check.strip() for check in args.check], limits(args))
+        elif args.command == "fix":
+            repro = None if args.repro is None else args.repro.strip()
+            checks = [check.strip() for check in args.check]
+            run(args.request, checks, limits(args), fix=True, expected=args.expect, repro=repro)
         else:
             resume(args.id, limits(args))
     except NotDone as error:
