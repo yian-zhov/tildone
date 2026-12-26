@@ -1,7 +1,7 @@
 # TilDone design
 
-Status: the first version's scope is decided, and [`tdn fix`](#fix) is added to it. [Several tasks](#several-tasks) in
-one run are designed but not implemented yet. The README says which parts work today.
+Status: the first version's scope is decided. [`tdn fix`](#fix) and [several tasks](#several-tasks) in one run are added
+to it. The README says which parts work today.
 
 ## Problem
 
@@ -66,12 +66,11 @@ person or machine can pick it up. To keep them private, have Git ignore `.tildon
 
 ## Three ways to work
 
-The first version covers the first way. The second is [designed](#several-tasks) but not implemented yet, and the third
-comes later.
+The first version covers the first two ways. The third comes later.
 
 1. **One task (default).** Describe it; TilDone creates the card.
-2. **Several tasks.** Name their cards. Dependencies decide the order, and each task is delivered before the next one
-   starts.
+2. **[Several tasks](#several-tasks).** Name their cards. Dependencies decide the order, and each task is delivered
+   before the next one starts.
 3. **Groups (optional pack).** Related tasks share one acceptance and one approval. This suits teams
    where a reviewer's attention is the scarce resource.
 
@@ -109,7 +108,7 @@ merged work.
 What a run needs to continue (target, base commit, results before the work, session ids) is kept inside the
 Git directory. It never enters history, so a run can be resumed only in the directory where it started.
 
-[Resuming a list](#resuming-a-list) says what is planned for several tasks.
+[Resuming a list](#resuming-a-list) says how several tasks are resumed.
 
 ## Fix
 
@@ -248,15 +247,13 @@ tasks are, so they resume as before.
 
 ## Several tasks
 
-This section is a plan. None of it is implemented yet.
-
 `tdn run a b c` takes several open cards to a verified finish, one after another. Each card is a run of its own, with
 its own branch, agent sessions and receipt. What is new is the order, and a list that remembers which cards belong
 together.
 
-With two or more arguments, each one must be the id of a card. One argument means what it means today. `--attempts`,
-`--agent-timeout` and `--check-timeout` apply to every card. The cards already have their checks, so `tdn` asks nothing
-on the way.
+With two or more arguments, each one must be the id of a card. One argument is a request or an id, as in
+[a run](#run). `--attempts`, `--agent-timeout` and `--check-timeout` apply to every card, wherever they stand between
+the ids. The cards already have their checks, so `tdn` asks nothing on the way.
 
 ### Before the first card
 
@@ -270,8 +267,8 @@ nothing. It goes through these conditions in this order and names the first one 
 3. No earlier list is unfinished; see [One list at a time](#one-list-at-a-time).
 4. There is no `--check`, because the cards have their own checks, and no id is given twice.
 5. Every card is `open` and has no task branch, and Git ignores all of its files or none.
-6. Every dependency is `done` or on the list. The message names the card, the dependency and its status. `tdn` does not
-   add the dependency by itself.
+6. Every dependency is `done` or on the list. The message names the card, the dependency and its status, or why the
+   dependency cannot be read. `tdn` does not add it by itself.
 7. No cards wait for each other. The message shows the circle, such as `a -> c -> a`.
 
 The checks on the cards are not run at this point. Their results count only on the code that the earlier cards leave.
@@ -312,9 +309,10 @@ this card would give alone:
 | a card could not start, for example because its checks change tracked files | 2 | the target branch, checked out, with any files that its checks changed; no branch or state for this card |
 | Ctrl-C, or the terminal was closed | 130 | as for a failure during the work; as for a card that could not start before it |
 
-In the end `tdn` prints which cards are done, where it stopped and which cards are left. If the card has no work yet, it
-also prints the `tdn resume` command; otherwise the message for one task already has it. If the first card of a new list
-cannot start, no list is saved, and the user gives the same command again.
+In the end `tdn` prints which cards are done, where it stopped and which cards are left. A card that changed during the
+work is not called done, whatever it says now. If the card where it stopped has no unfinished work, `tdn` also prints
+the `tdn resume` command; otherwise the message for one task already has it. If the first card of a new list cannot
+start, no list is saved, and the user gives the same command again.
 
 ### What is saved
 
@@ -325,7 +323,7 @@ The state of each task stays as it is, so state that an earlier version wrote re
 |---|---|
 | `cards` | all ids, in the order of the run |
 | `target` | the branch that receives the work |
-| `known` | the untracked files that were there after the last delivered card's checks; empty before the first delivery |
+| `known` | the untracked files, outside `.tildone/`, that were there after the last delivered card's checks; empty before the first delivery |
 
 It has no `.json` suffix, because every `*.json` there is the state of the card with that name, and a card may have any
 id. The file is written when the first card starts, just before that card's own state. `known` is updated after each
@@ -337,7 +335,8 @@ are done: the cards say so.
 `tdn resume` finishes the interrupted card and then goes on with the list. It takes two steps:
 
 1. Every card on the list that has saved state and a task branch is resumed as for one task. If the user gave the id of
-   one of them, that one is first.
+   one of them, that one is first. The files in `known` neither stop it nor count as its work. All other cards on the
+   list count as still to come here, also those that are `done`: step 2 reads each of them again.
 2. `tdn` switches to the target branch, if another one is checked out, and refuses uncommitted files as above. Then it
    goes through the list in order. It skips a card that is `done` and starts any other as described above.
 
