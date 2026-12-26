@@ -1,8 +1,5 @@
 name: ci
 
-# The self-hosted runners are safe only while this repository is private. In a public repository, anyone's
-# pull request can run code on them. Before making it public, change runs-on to a GitHub-hosted runner.
-
 on:
   push:
     branches: [main]
@@ -13,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: [self-hosted, pool, pool-small]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
