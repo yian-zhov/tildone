@@ -102,7 +102,7 @@ def command_line():
         help="the ids of two or more cards in .tildone/tasks/; each one runs in a working tree of its own",
     )
     group.add_argument("--jobs", default=1, **jobs)
-    group.add_argument("--check", **{**check, "help": argparse.SUPPRESS})  # refused, as for a list
+    group.add_argument("--check", **{**check, "help": argparse.SUPPRESS})
     group.add_argument("--pr", **{**pr, "help": f"{pr['help']}; one for the whole group"})
     again = commands.add_parser("resume", help="continue an unfinished task, list of tasks or group", **several)
     again.add_argument("--jobs", **jobs)
@@ -161,7 +161,6 @@ def carry_out(args):
 
 
 def exit_code(action):
-    """Do something as a command, and return the exit code that says how it ended."""
     # Show progress as it happens, also when the output goes to a file or a pipe.
     sys.stdout.reconfigure(line_buffering=True)
     # The agent has its own process group, so a closed terminal must stop tdn the way Ctrl-C does.

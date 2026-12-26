@@ -68,7 +68,6 @@ def kill_group(group, number=signal.SIGKILL):
 
 @contextlib.contextmanager
 def undisturbed():
-    """Let a signal wait for the end of the block, so that it leaves nothing half done."""
     came = []
     before = {number: signal.getsignal(number) for number in STOP}
     before = {number: handler for number, handler in before.items() if handler is not signal.SIG_IGN}

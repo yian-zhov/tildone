@@ -1,4 +1,3 @@
-"""The tasks of a group that run at this moment: a process for each one, what it says, and how it is stopped."""
 import contextlib
 import os
 import selectors
@@ -10,16 +9,14 @@ from tildone.process import STOP, kill_group, undisturbed
 
 
 class Children:
-    """Each process has a session of its own, so a signal from the terminal reaches only tdn, which passes it on."""
-
     def __init__(self, keep):
-        self.keep = keep  # file descriptors that every process inherits
+        self.keep = keep
         self.processes = {}
         self.outputs = selectors.DefaultSelector()
         self.interrupted = False
 
     def start(self, name, command, directory):
-        with undisturbed():  # a signal must not come between the start of a process and the note of it here
+        with undisturbed():
             process = subprocess.Popen(
                 command, cwd=directory, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 start_new_session=True, pass_fds=self.keep,
@@ -28,7 +25,6 @@ class Children:
             self.outputs.register(process.stdout, selectors.EVENT_READ, (name, b""))
 
     def wait(self):
-        """Print what the processes say until one of them has ended. Return its name and its exit code."""
         while True:
             for key, _ in self.outputs.select():
                 name, begun = key.data
@@ -43,7 +39,6 @@ class Children:
                 say(name, lines)
 
     def interrupt(self, number, frame):
-        """Stop the tasks at the first signal, whatever tdn does at that moment. After it, only Ctrl-C counts."""
         if self.interrupted and number != signal.SIGINT:
             return
         if not self.interrupted:
@@ -52,7 +47,6 @@ class Children:
         raise KeyboardInterrupt
 
     def stop(self):
-        """Interrupt every task. What it does with that is the same as when it runs alone."""
         for process in self.processes.values():
             kill_group(process.pid, signal.SIGTERM)
 
@@ -65,10 +59,9 @@ def say(name, lines):
 
 @contextlib.contextmanager
 def running(lock):
-    """However the block ends, no task runs after it, unless the user does not wait for the end of the tasks."""
     children = Children((lock,))
     ours = [number for number in STOP if signal.getsignal(number) is signal.default_int_handler]
-    for number in ours:  # a signal that is ignored stays ignored
+    for number in ours:
         signal.signal(number, children.interrupt)
     try:
         yield children

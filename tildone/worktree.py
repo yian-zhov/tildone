@@ -1,4 +1,3 @@
-"""The working trees of a group. They are Git worktrees beside the user's own, which is the current directory."""
 import contextlib
 import os
 import pathlib
@@ -36,19 +35,17 @@ def add(*options):
 
 
 def remove(path, branch, *options):
-    """Delete a working tree, but not one with work that is not on `branch`."""
     if not (path / ".git").exists():
         raise CannotStart(f"{path} is no longer a Git worktree; delete it, and then use `git worktree prune`")
     with inside(path):
         added = git.ok("merge-base", "--is-ancestor", "HEAD", f"refs/heads/{branch}")
         changed = [entry for entry in git.tracked(git.status()) if entry[:2] != " D"]
-        if changed or not added:  # a file that is only missing is no work: an earlier removal may have been cut short
+        if changed or not added:
             raise CannotStart(f"{path} has work that is not on {branch}, so tdn does not delete it")
     git.run_whole("worktree", "remove", *options, str(path))
 
 
 def how_to_drop(todo):
-    """The commands that remove what a group made. They can delete unfinished work, so only the user runs them."""
     trees = [path for path in (*map(of_task, todo.cards), of_group(todo)) if path.exists()]
     branches = [name for name in (*(f"tdn/{each}" for each in todo.cards), todo.branch) if git.is_branch(name)]
     return "\n".join([

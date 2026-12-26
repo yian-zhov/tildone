@@ -1,15 +1,12 @@
-"""The acceptance on the group branch, and the delivery to the target."""
 import unittest
 
 from tests.groups import BRANCH, GroupTestCase
 from tests.support import work_on
 
-LATER = "test -f a.txt && { test ! -f b.txt || test -f repair.txt; }"  # b breaks what a did
+LATER = "test -f a.txt && { test ! -f b.txt || test -f repair.txt; }"
 
 
 class FailedAcceptanceTest(GroupTestCase):
-    """Each task passed, but the first card does not pass with the work of the last one."""
-
     def setUp(self):
         super().setUp()
         self.given("ab", done_when={"a": LATER})
@@ -108,14 +105,11 @@ class AcceptanceTest(GroupTestCase):
 
 
 class TargetTest(GroupTestCase):
-    """The target gets only what was accepted, and only as a fast-forward."""
-
     def setUp(self):
         super().setUp()
         self.given("ab", setup=self.log())
 
     def move_main(self, name="theirs.txt"):
-        """An agent step in which somebody else commits to the target."""
         commit = f"echo theirs > {name}; git add {name}; git commit -qm 'feat: theirs'"
         return f"cd {self.repo}; {commit}; cd {self.tree('b')}"
 

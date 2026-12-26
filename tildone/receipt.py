@@ -50,7 +50,6 @@ def render(task, verified, after, settings, finished, changed):
 
 
 def group_path(name):
-    """No card has this name, because an id has no dot."""
     return RECEIPTS / f"group.{name}.md"
 
 

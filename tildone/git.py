@@ -22,7 +22,6 @@ def run(*args):
 
 
 def run_whole(*args):
-    """As `run`, but neither a signal to tdn nor one from the terminal cuts it short in the middle of the files."""
     with process.undisturbed():
         call(args, (0,), apart=True)
 

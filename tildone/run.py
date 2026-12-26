@@ -31,10 +31,7 @@ def run(request, checks, options, fix=False, expected=None, repro=None, pr=False
 
 
 def prepare(found, target, base, settings, fix=False, expected=None, repro=None, home=None):
-    """Run the checks before any work. Nothing is saved or created yet.
-
-    `home` is given for a task of a group. Its own working tree is detached at `base`.
-    """
+    """Run the checks before any work. Nothing is saved or created yet."""
     active = replace(found, status="active")
     private = is_private(found.id)
     setup = settings.setup if home else None
@@ -148,14 +145,13 @@ def refuse_branch(card_id):
 
 
 def refuse_group(card_id):
-    """The target cannot show that a group already has this card."""
     todo = state.load_list()
     if todo and todo.branch and card_id in todo.cards:
         raise CannotStart(f"{card_id} belongs to a group that is not finished; `tdn resume` continues it")
 
 
 def card_on(revision, card_id):
-    """The committed card there, or None."""
+    """The committed card on a branch, or None."""
     source = card.path(card_id)
     if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
         return None

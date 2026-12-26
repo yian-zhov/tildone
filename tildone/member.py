@@ -1,9 +1,3 @@
-"""One task of a group, in a process and a working tree of its own.
-
-Started as a file with `python -I`, so that nothing in the user's repository is imported. Its argument is a JSON
-object: the id of the card, the group branch, the working tree where the group was started, and the limits of the
-command. It never touches the group branch: the process that started it adds the work.
-"""
 import io
 import json
 import os
@@ -19,8 +13,6 @@ from tildone.run import branch_exists, carry, check_deps, check_open, prepare  #
 
 
 class Output(io.TextIOWrapper):
-    """The pipe to tdn. If only tdn was killed, the task goes on to its end without a reader."""
-
     def write(self, text):
         try:
             return super().write(text)
@@ -30,14 +22,13 @@ class Output(io.TextIOWrapper):
 
 
 def main():
-    signal.signal(signal.SIGTERM, signal.default_int_handler)  # how the group stops its tasks
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.stdout = sys.stderr = Output(sys.stdout.detach(), encoding="utf-8", line_buffering=True)
     plan = json.loads(sys.argv[1])
     return cli.exit_code(lambda: finish(**plan))
 
 
 def finish(card_id, branch, home, limits):
-    """Bring the task to its closing commit, from wherever it stands."""
     options = config.options(limits, ())
     with state.lock() as lock:
         if branch_exists(card_id):

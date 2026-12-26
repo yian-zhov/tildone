@@ -1,4 +1,3 @@
-"""`tdn group`: what must hold before the first task, the order, and what the target gets in the end."""
 import json
 import unittest
 
@@ -7,8 +6,6 @@ from tests.support import work_on
 
 
 class BeforeTheFirstTaskTest(GroupTestCase):
-    """The whole group is judged before anything is created."""
-
     def assert_nothing_begins(self, message, *args):
         result = self.assert_unchanged(lambda: self.group(*(args or "abc")), 2, message)
         self.assertEqual(self.ran(), [])
@@ -104,7 +101,6 @@ class OrderTest(GroupTestCase):
         result = self.group("a", "b", "c", "--jobs", "2", steps={
             "a": [both],
             "b": [f"{self.touch('in-b')}; {self.until_file('in-a')}; {work_on('b')}"],
-            # The third one starts when one of the others has made place, with its work.
             "c": [f"test -f a.txt || test -f b.txt || exit 97; {work_on('c')}"],
         })
         self.assert_delivered(result, "a", "b", "c")
@@ -128,7 +124,6 @@ class DeliveryTest(GroupTestCase):
         self.assertIn(f"{self.base}\n", (self.temp / "seen").read_text())
         for line in (self.temp / "seen").read_text().splitlines():
             self.assertIn(line, (self.base, "tdn/a", "tdn/b", "tdn/c", BRANCH))
-        # The target moved once.
         self.assertEqual(self.git("rev-parse", "main@{1}"), self.base)
         accepted = self.git("rev-parse", "main^")
         for line in (
@@ -164,7 +159,7 @@ class DeliveryTest(GroupTestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "chore: add a module")
         self.base = self.git("rev-parse", "main")
-        # `python -m tildone` would find that module. An installed tdn does not, and neither must what it starts.
+        # External: `python -m` puts the current directory first on sys.path.
         command = self.command("a", "b", steps={}, verb="group")
         entry = "import sys; sys.path[:] = filter(None, sys.path); from tildone.cli import main; sys.exit(main())"
         self.command = lambda *args, **options: [command[0], "-c", entry, *command[3:]]
@@ -172,8 +167,6 @@ class DeliveryTest(GroupTestCase):
 
 
 class ConfigurationTest(GroupTestCase):
-    """The two keys that groups add."""
-
     def test_a_bad_value_is_named(self):
         for user, project, message in (
             (None, {"groups": "yes"}, "groups: must be true or false"),

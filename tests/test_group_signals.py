@@ -1,4 +1,3 @@
-"""A group that is interrupted, or whose own process is killed, while its tasks run."""
 import os
 import shlex
 import shutil
@@ -12,16 +11,13 @@ from tests.support import work_on
 
 class RunningGroupTestCase(GroupTestCase):
     def note(self, name):
-        """Note the process that this shell becomes, for assert_dies."""
         path = shlex.quote(str(self.temp / name))
         return f"echo $$ > {path}.new; mv {path}.new {path}"
 
     def waiting(self, name):
-        """A command that never ends by itself."""
         return f"{self.note(name)}; exec sleep 60"
 
     def two_agents(self, **options):
-        """A group whose first two agents have begun and do not end."""
         self.given()
         process = self.started("a", "b", "c", "--jobs", "2", steps={
             name: [self.waiting(f"agent-{name}")] for name in "ab"
@@ -40,8 +36,6 @@ class RunningGroupTestCase(GroupTestCase):
 
 
 class InterruptTest(RunningGroupTestCase):
-    """Every running task is stopped as in a run, and the group can be resumed."""
-
     def assert_stops(self, process, *numbers, whole_group=False):
         for number in numbers:
             os.killpg(process.pid, number) if whole_group else process.send_signal(number)
@@ -63,7 +57,7 @@ class InterruptTest(RunningGroupTestCase):
         self.assert_stops(self.two_agents(), signal.SIGHUP)
 
     def test_a_request_to_end_while_ctrl_c_is_ignored(self):
-        # A shell without job control starts a background command this way.
+        # External: a shell without job control starts a background command with SIGINT ignored.
         self.assert_stops(self.two_agents(ignored=(signal.SIGINT,)), signal.SIGTERM)
 
     def test_an_ignored_signal_stays_ignored(self):
@@ -98,7 +92,6 @@ class InterruptTest(RunningGroupTestCase):
         self.assert_group_stopped(self.ended(process), 130, "a, b", "")
         self.assert_nothing_runs("check")
         go.touch()
-        # The file that the interrupted check left does not stop the next acceptance.
         self.assert_delivered(self.resume(), "a", "b")
         self.assertEqual(len(self.calls()), 2)
 
@@ -109,7 +102,7 @@ class InterruptTest(RunningGroupTestCase):
         process = self.started("a", "b", steps={"a": [f"{note_the_task}; {self.waiting('agent-a')}"]})
         self.wait_for_files("agent-a")
         task = int((self.temp / "task").read_text())
-        os.kill(task, signal.SIGSTOP)  # so that the task cannot end
+        os.kill(task, signal.SIGSTOP)
         self.addCleanup(self.go_on, task)
         process.send_signal(signal.SIGINT)
         self.wait_for(lambda: "Stopping the tasks" in (self.temp / "output").read_text(), "tdn to stop the tasks")
@@ -129,14 +122,11 @@ class InterruptTest(RunningGroupTestCase):
 
 
 class HalfDoneTest(RunningGroupTestCase):
-    """A signal does not cut short what Git does to a working tree."""
-
     def interrupt_at(self, *args):
-        """Send Ctrl-C when Git has reached the place where a hook waits, and then let Git go on."""
         process = self.started(*args)
         self.wait_for_files("reached")
         os.killpg(process.pid, signal.SIGINT)
-        time.sleep(0.5)  # longer than Python waits for a command that it is about to kill
+        time.sleep(0.5)  # External: after a KeyboardInterrupt, subprocess.run waits 0.25 s before it kills the command.
         (self.temp / "go").touch()
         return self.ended(process)
 
@@ -144,7 +134,7 @@ class HalfDoneTest(RunningGroupTestCase):
         return f"{condition} || exit 0; {self.touch('reached')}; {self.until_file('go')}"
 
     def test_a_new_working_tree(self):
-        # Git runs this filter while it fills a new working tree.
+        # External: Git runs a smudge filter while it fills a new working tree.
         self.write(".gitattributes", "slow.txt filter=slow\n")
         self.write("slow.txt", "slow\n")
         self.git("add", ".")
@@ -182,8 +172,6 @@ class HalfDoneTest(RunningGroupTestCase):
 
 
 class KilledGroupTest(RunningGroupTestCase):
-    """Only tdn itself is gone. The tasks go on to their end, and nothing else begins."""
-
     def test_resume_waits_for_the_tasks_and_then_adds_them(self):
         self.given()
         process = self.started("a", "b", "c", "--jobs", "2", steps={

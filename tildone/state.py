@@ -34,8 +34,8 @@ class Task:
     place: Optional[Place] = None  # where the pull request goes; None: the target gets the work directly
     commit: Optional[str] = None  # what the pull request must hold, once every check has passed
     approved: tuple = ()  # every approval that a run of this task had, for the receipt only
-    home: Optional[str] = None  # the working tree where its group was started; None: the task is in no group
-    setup: Optional[str] = None  # runs before the checks, and is judged as the first of them
+    home: Optional[str] = None
+    setup: Optional[str] = None
 
     @property
     def branch(self):
@@ -50,7 +50,7 @@ class Task:
         return self.fix and self.reproduction is None
 
 
-GROUP = "tdn-group/"  # before the name of a group in its branch
+GROUP = "tdn-group/"
 
 
 def with_setup(setup, checks):
@@ -59,18 +59,17 @@ def with_setup(setup, checks):
 
 @dataclass(frozen=True)
 class List:
-    """Several tasks that run one after another, or a group. The cards themselves say which of them are done."""
+    """Several tasks that run one after another. The cards themselves say which of them are done."""
     cards: tuple  # all ids, in the order of the run
     target: str
-    known: frozenset = frozenset()  # git.status() entries that the last checks left; of a group, the acceptance
-    branch: Optional[str] = None  # the group branch; None: this is a list, and the target gets each task by itself
-    base: Optional[str] = None  # where the group branch began
-    place: Optional[Place] = None  # as for a task
-    commit: Optional[str] = None  # as for a task
+    known: frozenset = frozenset()  # git.status() entries that the last delivered card's checks left
+    branch: Optional[str] = None
+    base: Optional[str] = None
+    place: Optional[Place] = None
+    commit: Optional[str] = None
 
     @property
     def name(self):
-        """What a group is called: the id of the first card that the user named."""
         return self.branch[len(GROUP):]
 
 

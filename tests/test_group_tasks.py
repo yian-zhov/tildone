@@ -1,4 +1,3 @@
-"""The tasks of a group: `setup`, adding them to the group branch one by one, and the first one that fails."""
 import shlex
 import unittest
 
@@ -45,10 +44,7 @@ class SetupTest(GroupTestCase):
 
 
 class AddingTest(GroupTestCase):
-    """The checks count only for the tree that is added."""
-
     def a_waits_for_the_checks_of_b(self, check):
-        """The first task is added while the checks of the second one run on its work."""
         slow = f"test -f b.txt || exit 1; {self.touch('checking')}; {self.until_added('a')}; {check}"
         self.given("ab", done_when={"b": slow})
         return {"a": [f"{self.until_file('checking')}; {work_on('a')}"]}
@@ -58,7 +54,6 @@ class AddingTest(GroupTestCase):
         steps = self.a_waits_for_the_checks_of_b(f"ls a.txt >> {seen} 2> /dev/null; true")
         result = self.group("a", "b", "--jobs", "2", steps=steps)
         self.assert_delivered(result, "a", "b")
-        # The last lines are from the task after the merge, and from the acceptance.
         self.assertEqual((self.temp / "seen").read_text(), "a.txt\na.txt\n")
         self.assertEqual(len(self.calls_of("b")), 1)
         verified = self.git("rev-list", "-1", "--grep", "chore: close task b", "main")
@@ -153,10 +148,7 @@ class SeparationTest(GroupTestCase):
 
 
 class FailureTest(GroupTestCase):
-    """The first task that is not finished stops the group."""
-
     def note_the_task(self, name):
-        """The process of the task is the parent of its agent."""
         path = shlex.quote(str(self.temp / f"task-{name}"))
         return f"ps -o ppid= -p $PPID > {path}.new; mv {path}.new {path}"
 

@@ -1,7 +1,3 @@
-"""Carry several cards to one shared delivery, each in a working tree of its own.
-
-Only this process starts tasks, moves the group branch, and makes or removes working trees and branches.
-"""
 import json
 import os
 import pathlib
@@ -37,7 +33,6 @@ def run_group(names, checks, options, jobs, pr=False):
 
 
 def refuse_unfit(todo):
-    """The conditions that a list does not have."""
     if any(is_private(name) for name in todo.cards):
         raise CannotStart(
             "Git ignores .tildone/, so the working trees of a group would not have the cards; "
@@ -66,14 +61,13 @@ def show_plan(todo, place, setup, jobs):
 
 
 def resume_group(todo, options, jobs, lock):
-    """Continue from the branches, the working trees and the cards as they are now."""
     if not git.is_branch(todo.branch):
         raise CannotStart(
             f"the group branch {todo.branch} is missing, so the group cannot go on. "
             f"These commands drop it, with all work that is only there:\n{worktree.how_to_drop(todo)}"
         )
     if not acceptance.is_closed(todo):
-        in_order([on_group(todo, name) for name in todo.cards])  # refuses cards that wait for each other
+        in_order([on_group(todo, name) for name in todo.cards])
         for name in todo.cards:
             tidy(todo, name)
     finish(todo, options, jobs, lock)
@@ -91,7 +85,6 @@ def is_added(todo, name):
 
 
 def tidy(todo, name):
-    """Remove what is left of a task that was added or has not begun, and refuse what cannot be judged."""
     path, begun = worktree.of_task(name), branch_exists(name)
     if is_added(todo, name):
         remove_task(todo, name)
@@ -105,7 +98,6 @@ def tidy(todo, name):
 
 
 def finish(todo, options, jobs, lock):
-    """Take the steps that are left: the tasks, the acceptance and the delivery."""
     try:
         if not acceptance.is_closed(todo):
             carry_tasks(todo, options, jobs, lock)
@@ -117,7 +109,6 @@ def finish(todo, options, jobs, lock):
 
 
 def carry_tasks(todo, options, jobs, lock):
-    """Run the tasks that are not on the group branch, and add each one that passes. The first failure ends this."""
     waiting = [name for name in todo.cards if not is_added(todo, name)]
     failed = []
     with children.running(lock) as tasks:
@@ -139,7 +130,6 @@ def carry_tasks(todo, options, jobs, lock):
 
 
 def attempt(name, code, step):
-    """An error in one task must not stop the others, so it counts as a failure of that task."""
     try:
         step()
     except (CannotStart, git.GitError, OSError) as error:
@@ -149,7 +139,6 @@ def attempt(name, code, step):
 
 
 def startable(todo, waiting):
-    """The tasks whose dependencies are on the group branch."""
     added = {name for name in todo.cards if is_added(todo, name)}
     return [name for name in waiting if {*on_group(todo, name).deps} & {*todo.cards} <= added]
 
@@ -163,7 +152,6 @@ def start(todo, name, options, tasks):
 
 
 def add(todo, name):
-    """Move the group branch to a task that passed. False if the branch has work that its checks did not see."""
     task, group = f"refs/heads/tdn/{name}", f"refs/heads/{todo.branch}"
     if not git.ok("merge-base", "--is-ancestor", group, task):
         print(f"{name}: {todo.branch} moved during the checks, so they run again on the merged work.")
@@ -175,7 +163,6 @@ def add(todo, name):
 
 
 def remove_task(todo, name):
-    """Delete the working tree and the branch of a task that is on the group branch."""
     path = worktree.of_task(name)
     if path.exists():
         worktree.remove(path, todo.branch, "--force")
@@ -186,7 +173,6 @@ def remove_task(todo, name):
 
 
 def report(todo):
-    """Say how far the group came, and where the work of each unfinished task is."""
     added = [name for name in todo.cards if is_added(todo, name)]
     left = [name for name in todo.cards if name not in added]
     print(f"\nOn {todo.branch}: {', '.join(added) or 'none'}. Left: {', '.join(left) or 'none'}.")

@@ -1,4 +1,3 @@
-"""Continuing a group from what the repository holds: its branches, its working trees and its cards."""
 import shlex
 import shutil
 import subprocess
@@ -9,8 +8,6 @@ from tests.support import CHECK, work_on
 
 
 class UnfinishedTaskTest(GroupTestCase):
-    """Task a is done, and b failed. Its working tree is still there."""
-
     def setUp(self):
         super().setUp()
         self.given()
@@ -40,7 +37,6 @@ class UnfinishedTaskTest(GroupTestCase):
         self.assert_delivered(self.resume("a", steps={"b": [work_on("b")]}), "a", "b", "c")
 
     def test_jobs_can_be_given_again(self):
-        # The one that was interrupted and the one that has not begun wait for each other.
         self.assert_delivered(self.resume("--jobs", "2", steps={
             "b": [f"{self.touch('in-b')}; {self.until_file('in-c')}; {work_on('b')}"],
             "c": [f"{self.touch('in-c')}; {self.until_file('in-b')}; {work_on('c')}"],
@@ -78,8 +74,6 @@ class UnfinishedTaskTest(GroupTestCase):
 
 
 class OtherTasksTest(GroupTestCase):
-    """What else the user can start while a group is not finished."""
-
     def setUp(self):
         super().setUp()
         self.given("abcde", deps={"b": "a"})
@@ -123,10 +117,7 @@ class OtherTasksTest(GroupTestCase):
 
 
 class KilledTest(GroupTestCase):
-    """Only tdn itself is killed, between two of its steps."""
-
     def killed(self, *args, ref, old, steps=None):
-        """Kill tdn as soon as it has moved `ref` away from the commit `old`."""
         moved = f"grep ' {ref}$' | grep -qv ' {old} '"
         self.kill_from_hook(
             "reference-transaction", f'test "$1" = committed && {moved}', *args,
@@ -200,8 +191,6 @@ class KilledTest(GroupTestCase):
 
 
 class NotBegunTest(GroupTestCase):
-    """A task whose `setup` failed left a working tree without any work."""
-
     def setUp(self):
         super().setUp()
         ready = shlex.quote(str(self.temp / "ready"))

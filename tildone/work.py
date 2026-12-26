@@ -34,7 +34,6 @@ def settle(task, start, settings):
 
 
 def merge_group(task):
-    """Bring in what other tasks added to the group branch, so that the checks run on the tree that is added."""
     group = f"refs/heads/{task.target}"
     if git.ok("merge-base", "--is-ancestor", group, "HEAD"):
         return []

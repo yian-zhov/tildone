@@ -44,7 +44,7 @@ def close(task, verified, after, settings):
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(text, encoding="utf-8")
         commit(task, "close", own_paths(task))
-        if not (task.place or task.home):  # a task of a group is added by the process that started it
+        if not (task.place or task.home):
             # Fetching from the repository itself moves the branch only if that is a fast-forward.
             git.run("fetch", "--quiet", ".", f"refs/heads/{task.branch}:refs/heads/{task.target}")
     except (git.GitError, OSError, KeyboardInterrupt):
@@ -57,8 +57,7 @@ def close(task, verified, after, settings):
 def check_target(task, verified):
     """The checks count only if they ran on a tree that holds everything the target has.
 
-    A pull request can wait while its target moves on, and its merge is not in tdn's hands. A task of a group that is
-    behind its target is checked again before it is added.
+    A pull request can wait while its target moves on, and its merge is not in tdn's hands.
     """
     target = f"refs/heads/{task.target}"
     if not git.ok("merge-base", "--is-ancestor", task.base, target):
@@ -80,7 +79,6 @@ def reopen(task):
 
 
 def undo(message, paths, source):
-    """Take back the closing commit with this message, if it is the last one, and the receipt `source`."""
     if git.run("log", "-1", "--format=%s") == message:
         if set(git.changed("HEAD^", "HEAD")) <= set(paths):
             git.run("reset", "--quiet", "HEAD^")

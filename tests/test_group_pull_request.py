@@ -1,4 +1,3 @@
-"""`tdn group --pr`: one pull request for the whole group."""
 import unittest
 
 from tests.github import PullRequestTestCase
@@ -7,8 +6,6 @@ from tests.support import work_on
 
 
 class GroupPullRequestTestCase(PullRequestTestCase, GroupTestCase):
-    """Cards a, b and c on main, which is at the same commit on the remote."""
-
     def setUp(self):
         super().setUp()
         self.given(setup=self.log())
@@ -18,11 +15,9 @@ class GroupPullRequestTestCase(PullRequestTestCase, GroupTestCase):
         return self.group("a", "b", "c", "--pr", *args, steps=steps)
 
     def accepted(self):
-        """How often the acceptance ran."""
         return self.ran().count("repo.tdn-group.a")
 
     def assert_opened(self, result, count=1):
-        """The last pull request holds the group, the target did not move, and nothing is left here."""
         self.assert_exit(result, 0)
         self.assertEqual(len(self.pulls()), count)
         pull = self.pulls()[-1]
@@ -79,8 +74,6 @@ class DeliveryTest(GroupPullRequestTestCase):
 
 
 class UntilTheMergeTest(GroupPullRequestTestCase):
-    """The cards are done on the group branch only."""
-
     def assert_no_card_can_run(self):
         for verb, *names in (("run", "b"), ("fix", "b"), ("run", "c", "b"), ("group", "c", "a")):
             with self.subTest(verb=verb, names=names):
@@ -108,8 +101,6 @@ class UntilTheMergeTest(GroupPullRequestTestCase):
 
 
 class InterruptedDeliveryTest(GroupPullRequestTestCase):
-    """The acceptance passed. Resume goes on with the delivery, without a new acceptance."""
-
     def assert_waiting(self, result, *messages):
         self.assert_group_stopped(result, 1, "a, b, c", "")
         for message in messages:
@@ -148,7 +139,6 @@ class InterruptedDeliveryTest(GroupPullRequestTestCase):
         self.assert_resumes()
 
     def refuse(self, name):
-        """A hook that refuses the push if the group branch has this file."""
         return self.hook("pre-push", f"git cat-file -e {BRANCH}:{name} 2> /dev/null || exit 0; echo no {name}; exit 1")
 
     def test_the_push_is_refused(self):

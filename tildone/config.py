@@ -33,8 +33,8 @@ class Config:
     agent_timeout: int
     check_timeout: int
     checks: tuple  # what every new task in this project must pass
-    groups: bool  # whether `tdn group` may start one
-    setup: Optional[str]  # what prepares a new working tree of a group before its checks
+    groups: bool
+    setup: Optional[str]
     messages: dict  # built-in rules that are on: name -> the user's text, or None
     commands: dict  # rules the user added: name -> shell command
     turned_off: tuple  # built-in rules that are off

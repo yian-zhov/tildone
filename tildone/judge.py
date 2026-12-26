@@ -82,7 +82,7 @@ def judge_checks(task, results):
 
 
 def judge_side_effects(task, verified):
-    """What running the checks did to the work of a task or a group. This counts whether they pass or fail."""
+    """What running the checks did to the work. This counts whether they pass or fail."""
     problems = []
     changed = git.tracked(git.status() - task.known)
     if changed:

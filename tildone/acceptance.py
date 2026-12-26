@@ -1,4 +1,3 @@
-"""Check a group as a whole, and deliver it."""
 import datetime
 import os
 from dataclasses import replace
@@ -17,7 +16,6 @@ def contains(revision, commit):
 
 
 def is_closed(todo):
-    """Nothing is left to judge: the pull request can be opened, or the target has the work."""
     group = f"refs/heads/{todo.branch}"
     if todo.place:
         return todo.commit == git.run("rev-parse", group)
@@ -25,7 +23,6 @@ def is_closed(todo):
 
 
 def accept(todo, options):
-    """Run every check on the group branch, in a working tree of its own, and commit the receipt there."""
     path = worktree.of_group(todo)
     if not path.exists():
         worktree.add(str(path), todo.branch)
@@ -38,7 +35,6 @@ def accept(todo, options):
 
 
 def judge_group(todo, options, home):
-    """Return the commit with the receipt. The current directory is the working tree of the group."""
     refuse_other_work(todo)
     settings = config.load(options, config.read(config.PROJECT))
     cards = [card.load(name) for name in todo.cards]
@@ -96,7 +92,6 @@ def commit_receipt(todo, text):
 
 
 def check_target(todo):
-    """A direct delivery needs a target that is checked out here and has nothing that the group does not have."""
     target = f"refs/heads/{todo.target}"
     if not contains(target, todo.base):
         raise NotDone(
@@ -115,7 +110,6 @@ def check_target(todo):
 
 
 def deliver(todo):
-    """Bring the accepted work to the target or into a pull request, and remove what the group made here."""
     if todo.place:
         done = f"Pull request {open_pull_request(todo)}"
     else:
