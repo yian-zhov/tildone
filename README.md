@@ -4,7 +4,8 @@
 
 > Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks,
 > also when `tdn run` gets several cards. `tdn run --pr` opened [pull requests](#open-a-pull-request) on the real GitHub
-> for two small tasks. [docs/design.md](docs/design.md) describes the whole first version.
+> for two small tasks. [Groups](#deliver-several-tasks-together) were not tried with the real Claude Code yet.
+> [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
 "started" and "done": it runs the checks itself, keeps a record of the result, and continues work that was
@@ -173,7 +174,8 @@ local repository and a stand-in for `gh`.
 
 It needs GitHub's command [`gh`](https://cli.github.com), logged in, and a branch that follows a branch on github.com
 and is at the same commit. `tdn` checks this, and that the push would be accepted, before it starts the agent. It takes
-one task, not a list. There is no key for it in the configuration files.
+one task, not a list; a [group](#deliver-several-tasks-together) can become one pull request. There is no key for it in
+the configuration files.
 
 **What others can see.** The pull request holds the commits, the card and the receipt. For a private card it holds
 only the commits: the branch on GitHub gets a random name, the title is the subject of a commit, and the text lists the
@@ -192,6 +194,55 @@ knows its branch on GitHub, and cards that depend on it wait until you have pull
 at once; before a card that depends on it starts, `tdn` asks GitHub whether the pull request is merged. To start a task
 again after its pull request was closed, delete the branch on GitHub and run `git fetch --prune`. Set a private card
 back to `open` instead.
+
+## Deliver several tasks together
+
+A group carries several cards to one shared delivery. Your branch gets nothing until every task is done and all checks
+pass together. Tasks can run at the same time, each in a working tree of its own. A failure holds back the whole
+group, so prefer a [list](#run-several-tasks) unless the work should be reviewed or released as one piece.
+
+**Not tried with the real Claude Code yet.** The tests use a stand-in for it, so begin with two small cards.
+
+Groups are off until the project file or your user file turns them on. The project file can also name one command,
+`setup`:
+
+```json
+{"groups": true, "setup": "uv sync --locked"}
+```
+
+Commit it together with the cards, which are the same as for a list, and name them:
+
+```bash
+tdn group add-csv-export split-report-module --jobs 2
+```
+
+1. Each task starts on a group branch, `tdn-group/add-csv-export`, once the cards that it depends on are there. It works
+   in a new Git worktree beside your repository, such as `../<repository>.tdn.add-csv-export`.
+2. A task that passes is added to the group branch. If another task was added since its checks ran, `tdn` merges that
+   work first and runs them again. Conflicts go to the agent. Then the worktree is removed, with every file in it that
+   Git does not track.
+3. When every task is there, `tdn` runs the checks of all cards and of the project once more, on the final commit.
+4. Your branch moves to that commit, or with `--pr` one pull request gets it. The receipts of the tasks are in it, and
+   one for the group.
+
+`--jobs` says how many agents may work at the same time; without it, one does. Each uses your account. You can go on
+in your own working tree meanwhile. Without `--pr`, your branch must be checked out there in the end. If it moved, `tdn`
+says where to merge it.
+
+**A new worktree has only what is committed.** Installed dependencies and files such as `.env` are missing. `setup` is
+the command that prepares it. It runs before every run of the checks, with your permissions, so it should be quick when
+there is nothing to do. Worktrees do not separate ports, databases or caches, and an activated Python environment that
+has your project installed in editable mode still points to your own working tree.
+
+**If a task is not finished,** no other task starts, those that run go on to their end, and your branch does not
+change. Ctrl-C stops all of them. `tdn resume` in your own working tree continues the group; give `--jobs` again.
+
+**If the checks fail on the whole group,** `tdn` starts no agent, because no card describes the repair. Commit one in
+the worktree that the message names, by hand or with `tdn run "<what to fix>"` there. Then use `tdn resume` in your
+own working tree.
+
+Cards that Git ignores cannot be in a group. `tdn run` and `tdn fix` refuse a card of a group that is not finished. When
+you give another list or group, `tdn` shows the commands that drop the earlier one.
 
 ## Fix a bug
 
@@ -229,7 +280,7 @@ description. A wrong test that was confirmed cannot be changed later; start agai
 ## Resume
 
 ```bash
-tdn resume              # the only unfinished task or list
+tdn resume              # the only unfinished task, list or group
 tdn resume add-csv-export
 ```
 
@@ -249,6 +300,8 @@ judges the repository as it is now:
   `--allow` changes nothing.
 - For a list of tasks, it finishes the interrupted card first and then starts the ones that are left, from your branch
   as it is now. A card that is `done` by then is skipped. The id of any card on the list stands for the whole list.
+- For a group, it checks the unfinished tasks in their worktrees, starts the ones that are left, and runs the checks on
+  the whole group again. It never deletes a worktree or a task branch with work that the group branch does not have.
 
 **If your branch moved** in the meantime, `tdn` does not deliver work that was never checked together with the
 new commits. Merge your branch into the task branch and resume:
@@ -278,6 +331,8 @@ Two optional JSON files. The project file wins over the user file, and command-l
 | `agent_timeout` | seconds for each round | 3600 |
 | `check_timeout` | seconds for each check | 600 |
 | `allow` | list of outbound commands that you approve for every repository; user file only | none |
+| `groups` | `true` lets `tdn group` run | `false` |
+| `setup` | command that prepares a new worktree of a group before the checks; project file only | none |
 | `rules` | object with one entry for each rule, as below | the built-in rules are on |
 
 | Entry in `rules` | Effect |
@@ -319,8 +374,8 @@ Name it in the user file. The command runs in a shell:
 A project file can name only built-in rules. It cannot add one, because cloning a repository must not install a
 program that runs on every command.
 
-**Read a cloned repository's `.tildone/config.json` before you use `tdn` in it.** Its `checks` are shell commands
-that run with your permissions, before and after the agent's work.
+**Read a cloned repository's `.tildone/config.json` before you use `tdn` in it.** Its `checks`, and in a group its
+`setup`, are shell commands that run with your permissions, before and after the agent's work.
 
 ## Development
 

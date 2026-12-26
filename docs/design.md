@@ -1,8 +1,8 @@
 # TilDone design
 
 Status: the first version's scope is decided. [`tdn fix`](#fix), [several tasks](#several-tasks) in one run, delivery
-as a [pull request](#pull-requests) and the rule for [unapproved outbound commands](#unapproved-outbound-commands) are
-added to it. [Task groups](#task-groups) are designed, but not built yet. The README says which parts work today.
+as a [pull request](#pull-requests), the rule for [unapproved outbound commands](#unapproved-outbound-commands) and
+[task groups](#task-groups) are added to it. The README says which parts work today.
 
 ## Problem
 
@@ -28,7 +28,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 - Running agents across several machines.
 - Pull request stacks, review bots and merge queues. One task can be one [pull request](#pull-requests).
 - Requiring tasks to be grouped.
-- Running tasks in parallel. [Several tasks](#several-tasks) run one after another; only a planned pack,
+- Running tasks in parallel by default. [Several tasks](#several-tasks) run one after another; only an optional pack,
   [task groups](#task-groups), can run them side by side.
 - Formal models such as TLA+.
 - Supporting every agent. Claude Code comes first; the core avoids depending on it.
@@ -68,7 +68,7 @@ person or machine can pick it up. To keep them private, have Git ignore `.tildon
 
 ## Three ways to work
 
-The first version covers the first two ways. The third is planned.
+The first two ways work without any configuration. The third is turned on by a key.
 
 1. **One task (default).** Describe it; TilDone creates the card.
 2. **[Several tasks](#several-tasks).** Name their cards. Dependencies decide the order, and each task is delivered
@@ -383,7 +383,7 @@ when it switches branches. Cards that are not committed work too. Each one enter
 ### Not included
 
 - Running cards in parallel. They share one working tree, and each card is checked with the earlier ones' work.
-  [Task groups](#task-groups) are planned for that.
+  [Task groups](#task-groups) are for that.
 - `tdn fix` with several bugs. Whether a failure shows the bug can be a question to the user, once for each bug.
 - An option for all open cards, or adding dependencies by itself. The user names the work that is started and paid for.
 - Going on with unrelated cards after a failure. The failed work stays checked out, so that the user can look at it.
@@ -403,8 +403,8 @@ push. `--pr` exists only on the command line: pushing publishes work, and a proj
 not turn that on.
 
 `--pr` takes one task. With several cards `tdn run` exits with 2, because each card builds on the ones before it, and
-their work would not be in the target branch yet. [Task groups](#task-groups) are planned to deliver several cards as
-one pull request. The message will point to them once they work.
+their work would not be in the target branch yet. The message points to `tdn group`, because a
+[task group](#task-groups) delivers several cards as one pull request.
 
 ### Before the work
 
@@ -454,8 +454,8 @@ It then switches to the target branch, deletes the local task branch and prints 
 - **The remote branch is never overwritten.** `tdn` does not force a push.
 
 This step takes a verified commit, the place to deliver it, a title and a text, and knows nothing about cards. It
-makes sure that the remote branch is at that commit and has exactly one pull request. [Task groups](#task-groups) are
-planned to use the same step.
+makes sure that the remote branch is at that commit and has exactly one pull request. A
+[task group](#task-groups) uses the same step.
 
 ### Until the merge
 
@@ -512,8 +512,6 @@ a task branch, so there `tdn` cannot see that a card is in a pull request, or th
 - Changing an unfinished task from direct delivery to a pull request, or back.
 
 ## Task groups
-
-**Planned: nothing in this section works yet.**
 
 `tdn group a b c` carries several open cards to one shared delivery. Each card is still a run of its own, with its own
 branch, agent sessions and receipt. The difference from [several tasks](#several-tasks) is where the work goes:
@@ -650,37 +648,45 @@ because their agents are already paid for, and are added to the group branch if 
 If several tasks are not finished, the first one that stopped decides. `tdn` prints which cards are on the group
 branch, which are left, and the working tree of each unfinished task.
 
+After Ctrl-C, `tdn` waits until the tasks have ended. A second Ctrl-C ends it at once; the tasks were already told to
+stop, and `tdn resume` refuses until they have. While Git adds or removes a working tree, or moves the target, a signal
+waits for the end of that command, so that no working tree is left half changed.
+
 If only `tdn` itself is killed, the running tasks go on to their end, but no other is started and nothing is added to
 the group branch. `tdn resume` refuses until they have ended.
 
 ### Resuming a group
 
-`tdn resume` in the original working tree continues the group, and takes `--jobs` again. The id of any card in the
-group stands for the group. As for one task, only the repository counts: the branches, the working trees and the
-cards.
+`tdn resume` in the original working tree continues the group, and takes `--jobs` again, which it refuses for anything
+else. The id of any card in the group stands for the group. As for one task, only the repository counts: the branches,
+the working trees and the cards.
 
 | Situation | What follows |
 |---|---|
 | a task was interrupted or failed | its work is checked in its working tree; a new agent session starts only if something is missing |
 | a task passed but is not on the group branch | it is checked again and added |
-| a task is on the group branch, but its working tree is still there | the working tree and the task branch are removed |
-| a task has not begun | it starts as described above; if an unused working tree is left, it is replaced, unless it has uncommitted files: then `tdn` exits with 2 and names it |
+| a task is on the group branch, but its working tree is still there | the working tree and the task branch are removed, unless there is a changed tracked file or a commit that the group branch does not have: then `tdn` exits with 2 and names it |
+| a task has not begun | it starts as described above; if an unused working tree is left, it is replaced, unless it has uncommitted files or a commit: then `tdn` exits with 2 and names it |
 | the user removed the working tree and the branch of a failed task | the task starts again |
 | the user removed only the working tree | `tdn` exits with 2: without the saved state it cannot judge the branch; deleting that too starts the task again |
 | the group branch is missing | `tdn` exits with 2 and says how to drop the group |
 | every task is on the group branch | the acceptance runs, also if it passed before |
+| the working tree for the acceptance has uncommitted files, or an unfinished repair | `tdn` exits with 2 and names it; files that the last acceptance left do not count |
 | with `--pr`, the acceptance passed and the push or the pull request was interrupted | the delivery goes on as for [one task](#resuming-a-delivery), without a new acceptance |
 | the group is delivered | `tdn` only cleans up |
 
 In the working tree of a task, `tdn resume` exits with 2 and names the original working tree.
 
-A group is saved in the same file as a list, with the group branch and, for a pull request, the place of delivery and
-the commit to deliver. So a working tree has at most [one list](#one-list-at-a-time) or group. `tdn run` and `tdn fix`
-refuse a card of an unfinished group, because the target branch cannot show that the group already has it.
+A group is saved in the same file as a list, with the group branch, the commit where it began and, for a pull request,
+the place of delivery and the commit to deliver. So a working tree has at most [one list](#one-list-at-a-time) or group.
+`tdn run` and `tdn fix` refuse a card of an unfinished group, because the target branch cannot show that the group
+already has it. The state of a task is in the Git directory of its own working tree. It also names the original working
+tree and the `setup` command.
 
-To drop a group, the user removes its working trees, its branches and that file; `tdn` prints the commands. It does
-not run them, because they can delete unfinished work. The tasks on the group branch are verified one by one, so the
-user can also merge that branch by hand first.
+To drop a group, the user removes its working trees, its branches and that file. `tdn` prints the commands when the
+group branch is missing, and when a new list or group is given while this one is not finished. It does not run them,
+because they can delete unfinished work. The tasks on the group branch are verified one by one, so the user can also
+merge that branch by hand first.
 
 ### Not included in groups
 
@@ -843,8 +849,8 @@ command line.
 |---|---|
 | `checks` | commands every task in the project must pass, in addition to its own; project file only |
 | `attempts`, `agent_timeout`, `check_timeout` | the limits of a run |
-| `groups` | planned: `true` turns [task groups](#task-groups) on |
-| `setup` | planned: the command that prepares the working trees of a group before the checks; project file only |
+| `groups` | `true` turns [task groups](#task-groups) on |
+| `setup` | the command that prepares the working trees of a group before the checks; project file only |
 | `rules` | by rule name: `false` turns a rule off, `{"message": ...}` replaces its text, `{"command": ...}` adds a rule |
 | `allow` | outbound commands that the user [approves](#approval); user file only |
 
