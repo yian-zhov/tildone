@@ -26,8 +26,14 @@ on your `PATH`. TilDone is not on PyPI; install it from a clone, inside a virtua
 
 ```bash
 git clone https://github.com/yian-zhov/tildone.git
+python3 -m venv tildone-venv
+. tildone-venv/bin/activate
 python3 -m pip install ./tildone
 ```
+
+`tdn` is on your `PATH` while that environment is active. Without activating it, for example in a new terminal
+or inside your project's own virtual environment, run `tildone-venv/bin/tdn` by its full path. Checks run in the
+environment that `tdn` was started from.
 
 ## Set up a repository (optional)
 
