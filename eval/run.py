@@ -115,6 +115,8 @@ class Runner:
             worker.start()
         for worker in workers:
             worker.join()
+        if self.failures:
+            print("\n".join(self.failures), file=sys.stderr)
         if self.stopped():
             raise KeyboardInterrupt
 
@@ -253,7 +255,6 @@ def main():
         runner.run()
     print(f"{runner.spent():.2f} USD spent. Results: {args.out}")
     if runner.failures:
-        print("\n".join(runner.failures), file=sys.stderr)
         return 1
     if runner.over_budget:
         print(
