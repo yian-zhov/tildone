@@ -119,7 +119,6 @@ def finish(todo, options, jobs, lock):
 def carry_tasks(todo, options, jobs, lock):
     """Run the tasks that are not on the group branch, and add each one that passes. The first failure ends this."""
     waiting = [name for name in todo.cards if not is_added(todo, name)]
-    waiting.sort(key=lambda name: not branch_exists(name))  # work that has begun goes first
     failed = []
     with children.running(lock) as tasks:
         while True:
