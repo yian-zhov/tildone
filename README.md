@@ -25,7 +25,7 @@ Needs macOS or Linux, Python 3.9 or later, Git, and [Claude Code](https://claude
 on your `PATH`. TilDone is not on PyPI; install it from a clone, inside a virtual environment:
 
 ```bash
-git clone <this repository> tildone
+git clone https://github.com/yian-zhov/tildone.git
 python3 -m pip install ./tildone
 ```
 
