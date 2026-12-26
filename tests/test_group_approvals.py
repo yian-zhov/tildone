@@ -43,7 +43,7 @@ class CommandLineTest(GroupApprovalTestCase):
         self.assertEqual(self.denials(), [True, True, True, True, False])
 
     def test_the_setup_command_is_not_blocked(self):
-        setup = "git push -q origin HEAD:setup"
+        setup = "git push -q origin HEAD:refs/heads/setup"
         self.given("ab", setup=setup)
         result = self.group("a", "b", steps={"a": [f"{work_on('a')}; {bash(setup)}; {bash(PUSH)}"]})
         self.assert_delivered(result, "a", "b")
