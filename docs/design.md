@@ -1,7 +1,7 @@
 # TilDone design
 
-Status: the first version's scope is decided, and [`tdn fix`](#fix) is added to it. The README says which parts work
-today.
+Status: the first version's scope is decided, and [`tdn fix`](#fix) is added to it. [Several tasks](#several-tasks) in
+one run are designed but not implemented yet. The README says which parts work today.
 
 ## Problem
 
@@ -27,7 +27,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 - Running agents across several machines.
 - Pull request stacks, review bots and merge queues.
 - Requiring tasks to be grouped.
-- Running several tasks in parallel. Cards record dependencies from the start, so this can follow.
+- Running tasks in parallel. [Several tasks](#several-tasks) run one after another.
 - Formal models such as TLA+.
 - Supporting every agent. Claude Code comes first; the core avoids depending on it.
 
@@ -57,7 +57,8 @@ One Markdown file per task. Five fields are required:
 | `deps` | ids that must be done first; may be empty |
 | `done_when` | checks that decide whether the task is done |
 
-`tdn run "<request>"` writes the card, so nobody has to learn the format first.
+`tdn run "<request>"` writes the card, so nobody has to learn the format first. Only a run of
+[several tasks](#several-tasks) needs cards that already exist.
 
 Cards live in `.tildone/tasks/` and receipts in `.tildone/receipts/`, committed with the work, so another
 person or machine can pick it up. To keep them private, have Git ignore `.tildone/`, for example in
@@ -65,10 +66,12 @@ person or machine can pick it up. To keep them private, have Git ignore `.tildon
 
 ## Three ways to work
 
-The first version covers the first way. The other two come later.
+The first version covers the first way. The second is [designed](#several-tasks) but not implemented yet, and the third
+comes later.
 
 1. **One task (default).** Describe it; TilDone creates the card.
-2. **Several tasks.** Dependencies decide what can run in parallel.
+2. **Several tasks.** Name their cards. Dependencies decide the order, and each task is delivered before the next one
+   starts.
 3. **Groups (optional pack).** Related tasks share one acceptance and one approval. This suits teams
    where a reviewer's attention is the scarce resource.
 
@@ -105,6 +108,8 @@ merged work.
 
 What a run needs to continue (target, base commit, results before the work, session ids) is kept inside the
 Git directory. It never enters history, so a run can be resumed only in the directory where it started.
+
+[Resuming a list](#resuming-a-list) says what is planned for several tasks.
 
 ## Fix
 
@@ -241,6 +246,148 @@ tasks are, so they resume as before.
 - Getting past a commit hook that refuses a failing test. In such a repository the reproduction cannot be
   committed, and the task ends as not reproduced.
 
+## Several tasks
+
+This section is a plan. None of it is implemented yet.
+
+`tdn run a b c` takes several open cards to a verified finish, one after another. Each card is a run of its own, with
+its own branch, agent sessions and receipt. What is new is the order, and a list that remembers which cards belong
+together.
+
+With two or more arguments, each one must be the id of a card. One argument means what it means today. `--attempts`,
+`--agent-timeout` and `--check-timeout` apply to every card. The cards already have their checks, so `tdn` asks nothing
+on the way.
+
+### Before the first card
+
+`tdn` looks at the whole list before it runs anything. If one card does not fit, it exits with 2 and has created
+nothing. It goes through these conditions in this order and names the first one that fails:
+
+1. The repository is ready, as for one task: a branch that can receive the work, and no uncommitted files.
+2. Every argument is the id of a card that can be read. Otherwise the message names the argument, and says that several
+   arguments are read as ids and that a description needs quotes. This is what `tdn run add csv export` gets, so it
+   comes before anything else about the cards.
+3. No earlier list is unfinished; see [One list at a time](#one-list-at-a-time).
+4. There is no `--check`, because the cards have their own checks, and no id is given twice.
+5. Every card is `open` and has no task branch, and Git ignores all of its files or none.
+6. Every dependency is `done` or on the list. The message names the card, the dependency and its status. `tdn` does not
+   add the dependency by itself.
+7. No cards wait for each other. The message shows the circle, such as `a -> c -> a`.
+
+The checks on the cards are not run at this point. Their results count only on the code that the earlier cards leave.
+
+### Order
+
+A card comes after all of its dependencies on the list. Where that leaves a choice, the card written first goes first.
+So if `a` depends on `c`, then `tdn run a b c` runs `b`, `c`, `a`. `tdn` prints the order before it starts, and keeps to
+it.
+
+### Each card
+
+A card starts when the one before it is delivered and its branch is deleted. It starts as with `tdn run <id>`:
+
+- It begins at the target branch as it is then, with the earlier cards' work in it. That is also where its checks run
+  before any work.
+- The card is read again. It must be `open`, and all of its dependencies must be `done`.
+- The configuration files are read again, so each card keeps the project file that it started with.
+- Uncommitted files stop it, with one exception: untracked files that were there after the last checks of the card
+  before it. Many checks leave such files, and `tdn` already does not count them as the agent's.
+
+**The cards still to come must not change while the agent works.** An agent might mark the next card `done`, or edit its
+checks. Git shows this only for a committed card. So `tdn` compares the files of the cards still to come before and
+after the work on each card. If one differs, `tdn` does not go on: it exits with 2, names the file and asks the user to
+read it. The user may have made the edit, so `tdn` does not undo it, and `tdn resume` takes the card as it is then. If
+the work on the card ends in another way, the changed files are named too. Only when `tdn` itself is killed is there no
+comparison.
+
+### When it stops
+
+The first card that is not finished stops the list. The cards before it stay delivered. The exit code is the one that
+this card would give alone:
+
+| What happened | Exit code | What is left |
+|---|---|---|
+| every card is `done` | 0 | the target branch is checked out; no list |
+| the work on a card failed | 1 | its task branch, checked out, and its card, `active` |
+| a card could not start, for example because its checks change tracked files | 2 | the target branch, checked out, with any files that its checks changed; no branch or state for this card |
+| Ctrl-C, or the terminal was closed | 130 | as for a failure during the work; as for a card that could not start before it |
+
+In the end `tdn` prints which cards are done, where it stopped and which cards are left. If the card has no work yet, it
+also prints the `tdn resume` command; otherwise the message for one task already has it. If the first card of a new list
+cannot start, no list is saved, and the user gives the same command again.
+
+### What is saved
+
+The state of each task stays as it is, so state that an earlier version wrote resumes as before. A list adds one file,
+`tildone/list` in the Git directory:
+
+| Field | Value |
+|---|---|
+| `cards` | all ids, in the order of the run |
+| `target` | the branch that receives the work |
+| `known` | the untracked files that were there after the last delivered card's checks; empty before the first delivery |
+
+It has no `.json` suffix, because every `*.json` there is the state of the card with that name, and a card may have any
+id. The file is written when the first card starts, just before that card's own state. `known` is updated after each
+delivery, before the task branch is deleted. The file is deleted when no card is left. It does not record which cards
+are done: the cards say so.
+
+### Resuming a list
+
+`tdn resume` finishes the interrupted card and then goes on with the list. It takes two steps:
+
+1. Every card on the list that has saved state and a task branch is resumed as for one task. If the user gave the id of
+   one of them, that one is first.
+2. `tdn` switches to the target branch, if another one is checked out, and refuses uncommitted files as above. Then it
+   goes through the list in order. It skips a card that is `done` and starts any other as described above.
+
+| Situation | What follows |
+|---|---|
+| stopped in the middle of a card | step 1 checks the work and closes the card, or starts a new session |
+| delivered, but the task branch is still there | step 1 only cleans up |
+| stopped between two cards | step 2 starts the next one, also when another branch is checked out |
+| the target branch moved while a card was open | step 1 stops with 1, as for one task; merge and resume |
+| the target branch moved between two cards | the next card starts from it |
+| a card that is left was finished in another way | it is skipped |
+| a card that is left was edited | it is used as it is now; if a new dependency is not `done`, `tdn` exits with 2 and names it |
+| a card that is left is missing or invalid | `tdn` exits with 2 and names the file, once it is that card's turn |
+| the task branch of a failed card was deleted | the card starts again if it is `open` on the target branch; see below |
+| every card is `done` | `tdn` says so, deletes the list and exits with 0 |
+
+Deleting the task branch gives up the work, as for one task. A card that was committed before the run is then `open`
+again. A private card still says `active`, and the user must set it back to `open`; the message says so. A card that was
+never committed was only on that branch, so it is now missing.
+
+Without an id, the list and the interrupted cards on it count as one candidate. If there is also an unfinished task that
+is not on the list, `tdn` asks for an id, as it does today. Any id on the list stands for the list. The id of another
+task resumes only that task and leaves the list alone.
+
+### One list at a time
+
+A working tree has at most one list. While it exists:
+
+- `tdn run` with several cards exits with 2. The message shows the cards of the earlier list, and says that `tdn resume`
+  continues it and that deleting the file, which it names, drops it. Dropping a list changes no card and no branch.
+- `tdn run` and `tdn fix` with one task work as before, also for a card on the list. If they finish that card, the list
+  skips it later. If they do not, it is an interrupted card on the list like any other.
+
+### Receipts and private cards
+
+A receipt does not change, and there is none for the list. Each one names the base commit, so the order can be seen.
+
+With a private `.tildone/`, everything above holds: cards are read from the working tree, and Git does not touch them
+when it switches branches. Cards that are not committed work too. Each one enters history with its own task.
+
+### Not included
+
+- Running cards in parallel. They share one working tree, and each card is checked with the earlier ones' work.
+- `tdn fix` with several bugs. Whether a failure shows the bug can be a question to the user, once for each bug.
+- An option for all open cards, or adding dependencies by itself. The user names the work that is started and paid for.
+- Going on with unrelated cards after a failure. The failed work stays checked out, so that the user can look at it.
+- Delivering all cards together. One failure would hold back work that is already verified.
+- Writing the cards. A list runs without questions only because the user has already settled each card's checks.
+- A command to change or drop a list. Deleting one file drops it, and `tdn run` starts a new one.
+
 ## Rules
 
 A rule can block an action only if it meets all of these:
@@ -307,6 +454,10 @@ completion, false blocks, time and cost. Publish losses as well as wins.
 | A reproduction must fail one of the card's own checks | the agent should not choose the command that judges it |
 | The expected text or the user confirms a reproduction | an exit code does not say why a command failed |
 | The reproduction's files are frozen | a test that changes with the fix does not show that the fix worked |
+| Several tasks are named one by one, and `deps` decides their order | the user sees what will run, and need not work out the order |
+| Each task of a list is delivered before the next one starts | the next one builds on verified work, and a failure costs only its own task |
+| The first task that is not finished stops the list | its work stays checked out, and later cards may need it |
+| A list does not record which cards are done | the cards say so, also when the user finished one in another way |
 
 ## Open questions
 
