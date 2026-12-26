@@ -3,8 +3,8 @@
 **Coding agents that work til it's done, and prove it.**
 
 > Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks,
-> also when `tdn run` gets several cards. [Pull requests](#open-a-pull-request) pass the tests, but were not tried on
-> the real GitHub yet. [docs/design.md](docs/design.md) describes the whole first version.
+> also when `tdn run` gets several cards. `tdn run --pr` opened [pull requests](#open-a-pull-request) on the real GitHub
+> for two small tasks. [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
 "started" and "done": it runs the checks itself, keeps a record of the result, and continues work that was
@@ -153,8 +153,10 @@ With `--pr`, `tdn run` and `tdn fix` leave your branch as it is. When every chec
 branch to GitHub, opens a pull request, deletes the local task branch and prints the address. It does not wait for CI,
 a review or the merge.
 
-**Not tried on the real GitHub yet.** The tests use a local repository and a stand-in for `gh`, so read what the first
-pull request holds.
+**Tried on the real GitHub with two small tasks,** and with the real Claude Code. One run opened its pull request. In
+the other, opening it failed at first; `tdn resume` then opened exactly one, without a new agent session. Not tried
+there: a private card, `tdn fix --pr`, and a repository that you may not push to. The tests cover these only with a
+local repository and a stand-in for `gh`.
 
 It needs GitHub's command [`gh`](https://cli.github.com), logged in, and a branch that follows a branch on github.com
 and is at the same commit. `tdn` checks this, and that the push would be accepted, before it starts the agent. It takes
