@@ -297,8 +297,8 @@ judges the repository as it is now:
 - If the work was already delivered, it only cleans up. If someone merged the task branch before the checks
   passed, it says so and changes nothing.
 - Approvals do not carry over. Give `--allow` again if the work still needs it. If an unapproved command was blocked,
-  `tdn` has printed the `tdn resume` command that approves it. If only the delivery is left, no agent starts, and
-  `--allow` changes nothing.
+  `tdn` has printed the `tdn resume` command that approves it. If only the delivery is left, or the last checks of a
+  group, no agent starts, and `--allow` changes nothing.
 - For a list of tasks, it finishes the interrupted card first and then starts the ones that are left, from your branch
   as it is now. A card that is `done` by then is skipped. The id of any card on the list stands for the whole list.
 - For a group, it checks the unfinished tasks in their worktrees, starts the ones that are left, and runs the checks on
