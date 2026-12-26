@@ -168,8 +168,9 @@ class KilledTest(GroupTestCase):
         self.given()
         self.killed("a", "b", "c", ref=f"refs/heads/{BRANCH}", old=self.base)
         (self.tree("a") / ".git").unlink()
-        self.assert_unchanged(self.resume, 2, f"{self.tree('a')} is no longer a Git worktree")
+        self.assert_unchanged(self.resume, 2, f"{self.tree('a')} is no longer a Git worktree", "git worktree prune")
         shutil.rmtree(self.tree("a"))
+        self.git("worktree", "prune")
         self.assert_delivered(self.resume(), "a", "b", "c")
 
     def test_a_group_that_was_delivered_is_only_cleaned_up(self):
