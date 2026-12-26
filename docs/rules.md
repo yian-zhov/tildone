@@ -141,6 +141,8 @@ The commands are read as for `unbounded-wait`, but a `timeout` around a shell ch
 - A command in the `allow` list of your user file. A project file cannot approve anything or turn this rule off.
 - A check of the task, because `tdn` runs the checks itself in any case.
 
+`--pr` needs no approval. The rule judges only what the agent runs, and there `tdn` pushes the work itself.
+
 The whole call must be the approved text, apart from spaces around it, and it must start in the root of the working
 tree. With another command, a pipe or an option added, it is blocked. An approval is one line without `*`; there are no
 patterns. It covers the command, not what it leads to: the agent may have written the file that the command sends.

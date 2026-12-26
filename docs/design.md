@@ -431,7 +431,9 @@ the user's decision.
 | Title | the card's title | the subject of the first commit; for a fix, the first one after the reproduction |
 | Text | the card's text, and the receipt without the list of changed files | the subjects of the commits, the base and the verified commit, and how many checks passed |
 
-The text never holds the output of a check, because it can contain secrets.
+The text never holds the output of a check, because it can contain secrets. The receipt of a committed card names the
+[approved commands](#approval), so they are visible too. For a private card they are not, and the agent is told not to
+quote them.
 
 The id of a new card is made from its title, so a private card needs another branch name. Its checks are private too,
 so the text only counts them. The local branch is still `tdn/<id>`, and Git writes that name into the message of a
@@ -770,7 +772,8 @@ blocking the agent from running one would protect nothing. This also holds for c
 runs in any case.
 
 **Approvals do not carry over.** `tdn resume` needs `--allow` again, as it does the limits. In a list or a group,
-`--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt.
+`--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt. If
+only the delivery is left, no agent starts: `tdn` then ignores approvals, and the receipt stays as it was closed.
 
 #### Claude Code's own permissions
 

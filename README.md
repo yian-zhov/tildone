@@ -93,10 +93,10 @@ every card of a list. The agent must run the command alone, exactly as you wrote
 receipt lists what you approved, so do not approve a command that contains a secret. This is not a sandbox: a script
 that pushes is not seen.
 
-**If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with
-1 and prints what failed, and any command that needs your approval. Your branch is unchanged, the card stays `active`, and the work stays on the task
-branch, which is left checked out. Continue it with `tdn resume`, or delete the branch and start again.
-`tdn run` refuses to start from a task branch, so switch back to your own branch before the next task.
+**If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with 1 and
+prints what failed, and any command that needs your approval. Your branch is unchanged, the card stays `active`, and
+the work stays on the task branch, which is left checked out. Continue it with `tdn resume`, or delete the branch and
+start again. `tdn run` refuses to start from a task branch, so switch back to your own branch before the next task.
 
 **To keep cards and receipts private,** use `tdn init --private`, or add `.tildone/` to `.git/info/exclude`
 yourself. `tdn` then writes the same files and never commits them. Receipts leave out command output, because it
@@ -180,6 +180,10 @@ only the commits: the branch on GitHub gets a random name, the title is the subj
 subjects and says how many checks passed. `tdn` stops before the push if a commit message contains the name of the
 local task branch, as the message of a merge does. It cannot judge what else the agent wrote into its commits.
 
+**It needs no approval.** `tdn` pushes the work itself. `--allow` is only for what the agent sends out. The receipt
+lists those approvals, also the ones from your user file, so a pull request with a committed card shows them. One for
+a private card does not.
+
 **If the push or the pull request fails,** `tdn` exits with 1. `tdn resume` looks at GitHub and continues from there. It
 never overwrites the remote branch and never opens a second pull request for the same work.
 
@@ -241,7 +245,8 @@ judges the repository as it is now:
 - If the work was already delivered, it only cleans up. If someone merged the task branch before the checks
   passed, it says so and changes nothing.
 - Approvals do not carry over. Give `--allow` again if the work still needs it. If an unapproved command was blocked,
-  `tdn` has printed the `tdn resume` command that approves it.
+  `tdn` has printed the `tdn resume` command that approves it. If only the delivery is left, no agent starts, and
+  `--allow` changes nothing.
 - For a list of tasks, it finishes the interrupted card first and then starts the ones that are left, from your branch
   as it is now. A card that is `done` by then is skipped. The id of any card on the list stands for the whole list.
 
