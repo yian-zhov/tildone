@@ -70,6 +70,7 @@ class BeforeTheWorkTest(PullRequestTestCase):
 
     def test_there_is_more_than_one_task(self):
         self.assert_nothing_begins("--pr takes one task", "add-out", "add-more")
+        self.assert_nothing_begins("`tdn group` delivers several cards as one pull request", "add-out", "add-more")
 
     def test_the_dry_run_leaves_nothing_on_the_remote(self):
         seen = self.temp / "seen"

@@ -148,13 +148,13 @@ class RunTestCase(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def kill_from_hook(self, name, condition, *args, steps, status=0):
+    def kill_from_hook(self, name, condition, *args, steps, status=0, verb="run"):
         """Run tdn and kill it from a Git hook, the first time that the condition holds there."""
         pid = self.temp / "git-pid"
         hook = self.hook(
             name, f"{condition} || exit 0\n{KILL_TDN}\necho $PPID > {shlex.quote(str(pid))}\nexit {status}"
         )
-        result = self.tdn(*args, steps=steps)
+        result = self.tdn(*args, steps=steps, verb=verb)
         self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
         self.wait_for(lambda: pid.exists() and pid.read_text().strip(), "the hook")
         self.assert_dies(pid)

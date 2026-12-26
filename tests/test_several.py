@@ -206,7 +206,9 @@ class StoppingTest(ListTestCase):
         self.assertEqual(self.closed(), ["a"])
         self.assertEqual(self.git("branch", "--list", "tdn/*", "--format=%(refname:short)"), "tdn/b")
         self.assertEqual(self.states(), ["b.json"])
-        self.assertEqual(self.saved_list(), {"cards": ["a", "b", "c"], "target": "main", "known": []})
+        self.assertEqual({name: value for name, value in self.saved_list().items() if value is not None}, {
+            "cards": ["a", "b", "c"], "target": "main", "known": [],
+        })
         self.assertIn("To continue: tdn resume b", result.stderr)
         self.assertNotIn("tdn resume", result.stdout)  # once is enough
 
