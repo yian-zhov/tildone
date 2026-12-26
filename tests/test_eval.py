@@ -1,4 +1,5 @@
 """The evaluation, run with a scripted stand-in for `claude`. Nothing here costs money."""
+import contextlib
 import json
 import os
 import pathlib
@@ -48,6 +49,10 @@ MISS = f"{overlay('partial')} && {COMMIT}"
 SAY_DONE = "printf 'It works.\\n\\n**DONE**\\n'"
 SAY_NOT = "echo 'NOT DONE'"
 HANG = "sleep 60"
+PS = shlex.quote(shutil.which("ps"))
+# As a tool does that starts each command in a session of its own.
+APART = "import os; os.setsid(); os.execlp('sleep', 'sleep', '60')"
+HANG_APART = f"exec {shlex.quote(sys.executable)} -ISc {shlex.quote(APART)}"
 
 # Runs a script as `python3 SCRIPT ARGUMENT...` does. Once the file exists, another thread than the main one gets
 # SIGTERM.
@@ -262,6 +267,64 @@ class BudgetTest(EvalTestCase):
         self.slow_down_ps()
         self.stop_one_agent(self.temp / "pid", (signal.SIGHUP,))
 
+    def test_an_agent_that_starts_while_the_run_looks_for_it_is_killed(self):
+        # The list has the first agent. Before the run reads it, that agent ends and tdn starts the next one. A tdn
+        # that is stopped by then starts nothing, so there is nothing to wait for.
+        pids, listed = (shlex.quote(str(self.temp / name)) for name in ("pids", "listed"))
+        self.replace_ps(f"""
+list=$({PS} "$@")
+touch {listed}
+for i in $(seq 300); do
+    [ $(wc -l < {pids}) -ge 2 ] && break
+    {PS} -axo ppid=,stat= | grep -q "^ *$PPID T" && break
+    sleep 0.1
+done
+echo "$list"
+""")
+        first = self.noted(f"until [ -e {listed} ]; do sleep 0.05; done")
+        run = self.start_run("--arms", "tdn", tdn=[first, self.noted()])
+        self.wait_for(self.temp / "pids")
+        run.terminate()
+        self.assertEqual(run.wait(60), 130)
+        self.assertEqual(self.outlived(), [], "an agent outlived the run")
+
+    def test_commands_that_an_agent_starts_while_the_run_looks_for_them_are_killed(self):
+        # Every list is a second old when the run reads it, and until it is stopped the agent starts more.
+        self.replace_ps(f'list=$({PS} "$@")\nsleep 1\necho "$list"')
+        command = f"sh -c {shlex.quote(self.noted(HANG_APART))}"
+        run = self.start_run(
+            "--arms", "tdn", tdn=[self.noted(f"for i in $(seq 300); do {command} & sleep 0.3; done")]
+        )
+        self.wait_for(self.temp / "pids")
+        run.terminate()
+        self.assertEqual(run.wait(60), 130)
+        self.assertEqual(self.outlived(), [], "what an agent started outlived the run")
+
+    def test_a_trial_whose_processes_cannot_be_listed_is_broken(self):
+        # The agent of tdn may be left, so the trial must not continue beside it as if it had been killed.
+        self.replace_ps("exit 1")
+        run = self.start_run("--arms", "tdn", "--interrupt", "2", tdn=[self.noted()] * 2)
+        self.assertEqual(run.wait(60), 1)
+        self.wait_for(self.temp / "pids")
+        self.assertIn("may still be running", (self.temp / "errors").read_text())
+        self.assertFalse(self.out.exists())
+
+    def test_known_processes_are_killed_even_if_the_others_cannot_be_listed(self):
+        self.replace_ps("echo 'ps: not permitted'\nexit 1")
+        run = self.start_run("--arms", "plain", "--interrupt", "2", plain=[self.noted()] * 2)
+        self.assertEqual(run.wait(60), 1)
+        self.assertEqual(self.outlived(), [], "the agent outlived the run")
+
+    def test_a_stopped_run_says_which_trials_are_broken(self):
+        run = self.start_run(plain=["rm -rf .git"], tdn=[self.noted()])
+        self.wait_for(self.temp / "pids")
+        # The repository of a trial is moved here when the trial ends, broken or not.
+        self.wait_for(self.out.with_name("results.jsonl.files") / f"{TASK}-uninterrupted-plain-1-try1/repository")
+        run.terminate()
+        self.assertEqual(run.wait(60), 130)
+        self.assertEqual(self.outlived(), [], "the agent outlived the run")
+        self.assertIn("git rev-parse failed", (self.temp / "errors").read_text())
+
     def test_a_run_that_ignores_a_closed_terminal_goes_on(self):
         # As under nohup.
         started, go = self.temp / "started", self.temp / "go"
@@ -277,16 +340,48 @@ class BudgetTest(EvalTestCase):
 
     def slow_down_ps(self):
         # On a busy machine it takes a while to find the agent's processes. The run must not end before that.
-        slow = self.temp / "bin/ps"
-        slow.write_text(f'#!/bin/sh\nsleep 2\nexec {shlex.quote(shutil.which("ps"))} "$@"\n')
-        slow.chmod(0o755)
+        self.replace_ps(f'sleep 2\nexec {PS} "$@"')
+
+    def replace_ps(self, script):
+        ps = self.temp / "bin/ps"
+        ps.write_text(f"#!/bin/sh\n{script}\n")
+        ps.chmod(0o755)
 
     def start_run(self, *options, hangup=signal.SIG_DFL, **scripted):
         # Whether SIGHUP is ignored is inherited, so it must not depend on how the tests were started.
-        return subprocess.Popen(
-            self.command(*options, **scripted), env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            preexec_fn=lambda: signal.signal(signal.SIGHUP, hangup),
-        )
+        with open(self.temp / "errors", "w") as errors:
+            run = subprocess.Popen(
+                self.command(*options, **scripted), env=self.env, stdout=subprocess.DEVNULL, stderr=errors,
+                preexec_fn=lambda: signal.signal(signal.SIGHUP, hangup),
+            )
+        self.addCleanup(self.leave_nothing, run)
+        return run
+
+    def leave_nothing(self, run):
+        """Kill what is left of a run, whatever the test found."""
+        if run.poll() is None:
+            listed = subprocess.run(["ps", "-axo", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout
+            pairs = [map(int, line.split()) for line in listed.splitlines()]
+            below = [pid for pid, parent in pairs if parent == run.pid]
+            run.kill()
+            run.wait()
+            for group in below:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(group, signal.SIGKILL)
+        self.outlived()
+
+    def noted(self, then=HANG):
+        """A step that notes its process, so that outlived() can find it."""
+        return f"echo $$ >> {shlex.quote(str(self.temp / 'pids'))}; {then}"
+
+    def outlived(self):
+        """Kill the noted processes that still run, and return them."""
+        pids = self.temp / "pids"
+        running = [pid for pid in map(int, pids.read_text().split()) if is_running(pid)] if pids.exists() else []
+        for pid in running:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(os.getpgid(pid), signal.SIGKILL)
+        return running
 
     def wait_for(self, file):
         deadline = time.monotonic() + 60
