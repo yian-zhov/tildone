@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import pathlib
+import shlex
 import signal
 import subprocess
 import sys
@@ -127,6 +128,18 @@ class RunTestCase(unittest.TestCase):
         path.chmod(0o755)
         return path
 
+    def kill_from_hook(self, name, condition, *args, steps, status=0):
+        """Run tdn and kill it from a Git hook, the first time that the condition holds there."""
+        pid = self.temp / "git-pid"
+        hook = self.hook(
+            name, f"{condition} || exit 0\n{KILL_TDN}\necho $PPID > {shlex.quote(str(pid))}\nexit {status}"
+        )
+        result = self.tdn(*args, steps=steps)
+        self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
+        self.wait_for(lambda: pid.exists() and pid.read_text().strip(), "the hook")
+        self.assert_dies(pid)
+        hook.unlink()
+
     def wait_for(self, condition, what):
         deadline = time.monotonic() + 20
         while not condition():
@@ -186,3 +199,65 @@ class RunTestCase(unittest.TestCase):
             time.sleep(0.05)
         os.kill(pid, signal.SIGKILL)
         self.fail(f"process {pid} is still running")
+
+
+def work_on(name):
+    """An agent step that does the work of a card in ListTestCase."""
+    return f"echo {name} > {name}.txt; git add {name}.txt; git commit -qm 'feat: {name}'"
+
+
+class ListTestCase(RunTestCase):
+    """Several cards. Each one is done when the file with its name exists."""
+
+    def card(self, name, *deps, status="open", check=None):
+        text = CARD.format(id=name, status=status, deps="".join(f"\n- {dep}" for dep in deps))
+        self.write(f".tildone/tasks/{name}.md", text.replace(CHECK, check or f"test -f {name}.txt"))
+
+    def commit_cards(self):
+        self.git("add", ".tildone")
+        self.git("commit", "-qm", "docs: add cards")
+        self.base = self.git("rev-parse", "main")
+
+    def make_private(self):
+        self.write(".git/info/exclude", ".tildone/\n")
+
+    def list_file(self):
+        return self.repo / ".git/tildone/list"
+
+    def saved_list(self):
+        return json.loads(self.list_file().read_text())
+
+    def commits(self):
+        """The commits of main by their subject, the newest first."""
+        lines = self.git("log", "--format=%s%x09%H", "main").splitlines()
+        return dict(line.split("\t") for line in lines)
+
+    def closed(self):
+        """The cards in the order in which they were delivered."""
+        prefix = "chore: close task "
+        return [subject[len(prefix):] for subject in reversed(self.commits()) if subject.startswith(prefix)]
+
+    def assert_finished(self, result, *names):
+        """Every card is delivered, and nothing is left of the list."""
+        self.assert_exit(result, 0)
+        self.assertIn(f"All {len(names)} tasks are done: {', '.join(names)}.", result.stdout)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertEqual(self.git("branch", "--list", "tdn/*"), "")
+        self.assertEqual(self.states(), [])
+        self.assertFalse(self.list_file().exists())
+        for name in names:
+            self.assertIn("status: done\n", self.read(f".tildone/tasks/{name}.md"))
+            self.assertIn("after: exit 0", self.read(f".tildone/receipts/{name}.md"))
+
+    def assert_stopped(self, result, code, text, branch="main"):
+        """The list stopped with this report, on this branch, and can be resumed."""
+        self.assert_exit(result, code)
+        self.assertIn(text, result.stdout)
+        self.assertEqual(self.git("branch", "--show-current"), branch)
+        self.assertTrue(self.list_file().exists())
+
+    def assert_not_started(self, result, message, calls=0):
+        """Refused, and nothing was created."""
+        self.assert_refused(result, message, calls=calls)
+        self.assertEqual(self.states(), [])
+        self.assertFalse(self.list_file().exists())
