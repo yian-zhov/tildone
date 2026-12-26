@@ -152,7 +152,9 @@ class RefusedWorkTest(PullRequestTestCase):
 
     def test_a_commit_hook_refuses_to_close_the_task(self):
         hook = self.hook("commit-msg", "! grep -q 'close task' \"$1\"")
-        self.assert_open(self.deliver())
+        self.assert_exit(self.deliver(), 1)
+        self.assertIn("status: active\n", self.read(".tildone/tasks/add-out.md"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(list(self.remote_refs()), ["main"])
         hook.unlink()
         self.assert_delivered(self.resume())
@@ -163,7 +165,7 @@ class RefusedWorkTest(PullRequestTestCase):
         self.assert_delivered(self.resume(steps=[WORK]))
 
 
-class UntilTheMergeTest(PullRequestTestCase):
+class TwoCardsTestCase(PullRequestTestCase):
     def setUp(self):
         super().setUp()
         for name in ("add-out", "other"):
@@ -171,6 +173,24 @@ class UntilTheMergeTest(PullRequestTestCase):
         self.git("add", ".tildone")
         self.git("commit", "-qm", "docs: add cards")
         self.share_main()
+
+
+class CardOnAListTest(TwoCardsTestCase):
+    def test_the_list_opens_the_pull_request_and_stops_there(self):
+        self.assert_exit(self.tdn("add-out", "other", "--attempts", "1", steps=["true"]), 1)
+        self.git("switch", "-q", "main")
+        self.git("branch", "-q", "-D", CARD_BRANCH)
+        self.plan(create="die-before")
+        result = self.tdn("add-out", "--pr", steps=["exit 99", WORK])
+        self.assertEqual(result.returncode, -9, result.stdout + result.stderr)
+        self.plan()
+        self.assert_refused(self.resume(), f"origin/{CARD_BRANCH} exists", calls=2)
+        self.assertEqual([pull["headRefName"] for pull in self.pulls()], [CARD_BRANCH])
+
+
+class UntilTheMergeTest(TwoCardsTestCase):
+    def setUp(self):
+        super().setUp()
         self.assert_delivered(self.tdn("add-out", "--pr", steps=[WORK]))
 
     def assert_still_out(self, *args):

@@ -111,7 +111,9 @@ class DeliveryTest(PullRequestTestCase):
         self.assertIn(f"- Base commit: {before}", self.assert_delivered(result)["body"])
 
     def test_the_target_is_rewritten_during_the_work(self):
-        rewrite = "git update-ref refs/heads/main $(git commit-tree main^{tree} -m other)"
+        self.git("commit", "-q", "--allow-empty", "-m", "feat: soon gone")
+        self.share_main()
+        rewrite = "git update-ref refs/heads/main $(git commit-tree main^{tree} -p main~1 -m other)"
         result = self.deliver(steps=[f"{rewrite}; {WORK}"])
         self.base = self.git("rev-parse", "main")
         self.assert_open(result)
