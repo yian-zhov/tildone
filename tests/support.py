@@ -25,6 +25,7 @@ with calls.open("a") as log:
 steps = json.loads((state / "steps").read_text())
 if number >= len(steps):
     sys.exit("fake claude: unexpected call")
+os.environ["FAKE_CALLS"] = str(calls)
 step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=True)
 print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
 sys.exit(step.returncode)
@@ -34,7 +35,7 @@ sys.exit(step.returncode)
 FAKE_BASH = """#!{python}
 import json, os, pathlib, subprocess, sys
 state, command = pathlib.Path(os.environ["FAKE_STATE"]), sys.argv[1]
-args = json.loads((state / "calls").read_text().splitlines()[-1])["args"]
+args = json.loads(pathlib.Path(os.environ["FAKE_CALLS"]).read_text().splitlines()[-1])["args"]
 payload = json.dumps({{"tool_name": "Bash", "tool_input": {{"command": command}}, "cwd": os.getcwd()}})
 reasons = []
 for entry in json.loads(args[args.index("--settings") + 1])["hooks"]["PreToolUse"]:

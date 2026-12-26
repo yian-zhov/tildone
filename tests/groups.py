@@ -5,7 +5,7 @@ import signal
 import subprocess
 import sys
 
-from tests.support import ListTestCase
+from tests.support import ListTestCase, work_on
 
 BRANCH = "tdn-group/a"
 LOG = 'basename "$PWD" >> {log}'
@@ -24,6 +24,7 @@ if steps is None:
     steps = {{number: f"echo {{name}} > {{name}}.txt; git add {{name}}.txt; git commit -qm 'feat: {{name}}'"}}
 elif number >= len(steps):
     sys.exit("fake claude: unexpected call")
+os.environ["FAKE_CALLS"] = str(calls)
 step = subprocess.run(["sh", "-c", steps[number]], stdout=subprocess.PIPE, text=True)
 print(step.stdout or json.dumps({{"is_error": False, "result": "All done!"}}))
 sys.exit(step.returncode)
@@ -88,6 +89,11 @@ class GroupTestCase(ListTestCase):
 
     def until_added(self, name):
         return self.until(f"git cat-file -e {BRANCH}:{name}.txt 2> /dev/null")
+
+    def a_waits_for_the_checks_of_b(self, check, **project):
+        slow = f"test -f b.txt || exit 1; {self.touch('checking')}; {self.until_added('a')}; {check}"
+        self.given("ab", done_when={"b": slow}, **project)
+        return {"a": [f"{self.until_file('checking')}; {work_on('a')}"]}
 
     def log(self):
         return LOG.format(log=shlex.quote(str(self.temp / "ran")))

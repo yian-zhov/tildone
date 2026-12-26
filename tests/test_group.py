@@ -1,4 +1,3 @@
-import json
 import unittest
 
 from tests.groups import BRANCH, GroupTestCase

@@ -44,11 +44,6 @@ class SetupTest(GroupTestCase):
 
 
 class AddingTest(GroupTestCase):
-    def a_waits_for_the_checks_of_b(self, check):
-        slow = f"test -f b.txt || exit 1; {self.touch('checking')}; {self.until_added('a')}; {check}"
-        self.given("ab", done_when={"b": slow})
-        return {"a": [f"{self.until_file('checking')}; {work_on('a')}"]}
-
     def test_the_second_task_is_checked_again(self):
         seen = shlex.quote(str(self.temp / "seen"))
         steps = self.a_waits_for_the_checks_of_b(f"ls a.txt >> {seen} 2> /dev/null; true")
@@ -135,14 +130,16 @@ class SeparationTest(GroupTestCase):
     def test_each_task_has_its_own_state_and_lock(self):
         self.given("ab")
         listing = f"ls .git/worktrees/repo.tdn.*/tildone > {shlex.quote(str(self.temp / 'seen'))}"
+        blocked = "call-bash 'git push'"
         result = self.group("a", "b", "--jobs", "2", steps={
-            "a": [f"{self.until_file('b-began')}; cd {self.repo}; {listing}; cd {self.tree('a')}; {work_on('a')}"],
-            "b": [f"{self.touch('b-began')}; {self.until_added('a')}; {work_on('b')}"],
+            "a": [f"{blocked}; {self.until_file('b-began')}; cd {self.repo}; {listing}; "
+                  f"cd {self.tree('a')}; {work_on('a')}"],
+            "b": [f"{blocked}; {self.touch('b-began')}; {self.until_added('a')}; {work_on('b')}"],
         })
         self.assert_delivered(result, "a", "b")
         self.assertEqual((self.temp / "seen").read_text().split(), [
-            ".git/worktrees/repo.tdn.a/tildone:", "a.json", "lock",
-            ".git/worktrees/repo.tdn.b/tildone:", "b.json", "lock",
+            ".git/worktrees/repo.tdn.a/tildone:", "a.json", "blocked", "lock",
+            ".git/worktrees/repo.tdn.b/tildone:", "b.json", "blocked", "lock",
         ])
         self.assertFalse((self.repo / ".git/worktrees").exists())
 
