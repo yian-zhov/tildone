@@ -15,7 +15,8 @@ def resume(card_id, options):
         if task is None:
             resume_list(todo, card_id, options, lock)
             return
-        if not is_delivered(task):
+        task = current(task)
+        if not is_closed(task):
             switch_to(task)
             task = carry_on(task, options, lock)
         close.clean_up(task)
@@ -28,8 +29,8 @@ def resume_list(todo, first, options, lock):
     for name in sorted(interrupted, key=lambda name: name != first):
         task = state.load(name)
         # The checks of another card may have left files since this one was interrupted.
-        task = replace(task, known=task.known | todo.known)
-        if is_delivered(task):
+        task = current(replace(task, known=task.known | todo.known))
+        if is_closed(task):
             todo = deliver(todo, task)
             continue
         switch_to(task)
@@ -88,6 +89,17 @@ def find(card_id, todo):
             names = [f"  {', '.join(listed)}: a list; any of these ids continues it", *names]
         raise CannotStart("more than one task can be resumed; give its id:\n" + "\n".join(names))
     return found[0]
+
+
+def current(task):
+    """The commit for the pull request counts only while the branch is there: the user may have changed the work."""
+    tip = git.run("rev-parse", f"refs/heads/{task.branch}")
+    return task if task.commit in (None, tip) else replace(task, commit=None)
+
+
+def is_closed(task):
+    """Nothing is left to judge: the pull request can be opened, or the target has the work."""
+    return task.commit is not None or is_delivered(task)
 
 
 def is_delivered(task):

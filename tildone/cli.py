@@ -9,13 +9,14 @@ from tildone.config import LIMITS, ConfigError
 from tildone.errors import CannotStart, NotDone
 from tildone.git import GitError
 from tildone.init import init
+from tildone.publish import PublishError
 from tildone.resume import resume
 from tildone.run import run
 from tildone.several import run_several
 from tildone.state import StateError
 
 EXIT_CODES = """exit codes:
-  0    done: every check passed and the branch has the work
+  0    done: every check passed, and the branch has the work, or with --pr a pull request has it
   1    not done: the card stays open and the work is on its own branch
   2    could not start, or a usage or environment error
   130  interrupted
@@ -52,6 +53,10 @@ def command_line():
         "action": "append", "default": [], "metavar": "CMD",
         "help": "shell command that must exit 0, run from the repository root; repeatable",
     }
+    pr = {
+        "action": "store_true",
+        "help": "push the work to GitHub and open a pull request with gh; your branch stays as it is",
+    }
     parser = argparse.ArgumentParser(
         prog="tdn", description="Carry a coding agent's task to a verified finish."
     )
@@ -63,9 +68,11 @@ def command_line():
              "each after the cards that it depends on",
     )
     start.add_argument("--check", **check)
+    start.add_argument("--pr", **{**pr, "help": f"{pr['help']}; for one task"})
     fix = commands.add_parser("fix", help="show a bug with a failing check, then fix it", **shared)
     fix.add_argument("request", metavar="bug", help="what is wrong, or the id of a card in .tildone/tasks/")
     fix.add_argument("--check", **check)
+    fix.add_argument("--pr", **pr)
     fix.add_argument(
         "--expect", metavar="TEXT",
         help="text that the failing output must contain; without it, tdn asks you whether the failure is the bug",
@@ -116,19 +123,23 @@ def main():
         elif args.command == "run":
             checks = [check.strip() for check in args.check]
             if len(args.request) > 1:
+                if args.pr:
+                    raise CannotStart("--pr takes one task: a request in quotes, or the id of one card")
                 run_several(args.request, checks, limits(args))
             else:
-                run(args.request[0], checks, limits(args))
+                run(args.request[0], checks, limits(args), pr=args.pr)
         elif args.command == "fix":
             repro = None if args.repro is None else args.repro.strip()
             checks = [check.strip() for check in args.check]
-            run(args.request, checks, limits(args), fix=True, expected=args.expect, repro=repro)
+            run(args.request, checks, limits(args), fix=True, expected=args.expect, repro=repro, pr=args.pr)
         else:
             resume(args.id, limits(args))
     except NotDone as error:
         print(f"tdn: {error}", file=sys.stderr)
         return 1
-    except (CannotStart, CardError, ConfigError, StateError, GitError, AgentError, OSError) as error:
+    except (
+        CannotStart, CardError, ConfigError, StateError, GitError, AgentError, PublishError, OSError,
+    ) as error:
         print(f"tdn: {error}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
