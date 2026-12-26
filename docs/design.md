@@ -631,7 +631,9 @@ the group branch on GitHub and runs `git fetch --prune`, as for one task.
 
 Each task has its usual receipt, with the group branch as its target. The group adds one,
 `.tildone/receipts/group.<first id>.md`: the cards, the accepted commit, each command with its result and time, and
-the changed files. It is committed on the group branch before the delivery.
+the changed files. It is committed on the group branch before the delivery. It does not list [approvals](#approval),
+because no agent works in the acceptance, and the tasks can have had different ones. They are in the receipt of each
+task, which a pull request shows too.
 
 ### When a group stops
 
@@ -746,8 +748,8 @@ cannot be read is allowed.
 
 Only the user can approve, in two places:
 
-- `--allow "<command>"` on `tdn run`, `tdn fix` and `tdn resume`, and on the planned `tdn group`; repeatable, and only
-  for that one run of `tdn`;
+- `--allow "<command>"` on `tdn run`, `tdn fix`, `tdn group` and `tdn resume`; repeatable, and only for that one run of
+  `tdn`;
 - `"allow": ["<command>", ...]` in the user file, for every repository. `--allow` adds to this list.
 
 The agent cannot approve, and neither can a project file: there, `allow` is an error, and so is turning this rule off. A
@@ -774,12 +776,13 @@ An approval covers the command, not what it leads to. The agent may have written
 changed the address of a remote.
 
 **A check counts as approved,** compared in the same way. `tdn` runs the checks itself, before and after the work, so
-blocking the agent from running one would protect nothing. This also holds for checks from a project file, which `tdn`
-runs in any case.
+blocking the agent from running one would protect nothing. This also holds for checks from a project file and for the
+`setup` command of a [group](#a-working-tree-for-each-task), which `tdn` runs in any case.
 
 **Approvals do not carry over.** `tdn resume` needs `--allow` again, as it does the limits. In a list or a group,
 `--allow` applies to every card. The saved state records which approvals a task has had, but only for the receipt. If
-only the delivery is left, no agent starts: `tdn` then ignores approvals, and the receipt stays as it was closed.
+only the delivery is left, or the acceptance of a group, no agent starts: `tdn` then ignores approvals, and the receipts
+stay as they were closed.
 
 #### Claude Code's own permissions
 
@@ -799,11 +802,13 @@ does not forbid a push that the user approved.
 
 The agent cannot solve this alone. So when a task ends unfinished, `tdn` prints the commands that the rule blocked, and
 the `tdn resume` command that approves them. One that cannot be approved, because it has several lines or a `*`, is only
-printed. They are not in the receipt, because they can contain secrets.
+printed. They are not in the receipt, because they can contain secrets. In a group, each task names its own, and the
+command says that it belongs in the original working tree: `tdn resume` refuses to run in that of a task.
 
 The hook writes each blocked command to the file `blocked` beside the saved state; `tdn` does not depend on what Claude
 Code reports about refused commands. `tdn` deletes the file when the work on a task stops, for whatever reason, and
-before the work begins, because a `tdn` that was killed leaves it behind.
+before the work begins, because a `tdn` that was killed leaves it behind. Each working tree has its own file, so the
+tasks of a group cannot mix them up.
 
 The receipt gets one line for each approval that the task has had: `- Approved: <command> (command line)` or
 `(user file)`. It says what was approved, not what was run. Receipts are usually committed, so an approval must not

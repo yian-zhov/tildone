@@ -89,10 +89,10 @@ were wrong. You can turn them off, change their messages or add rules: see [Conf
 tdn run "Publish the docs branch" --check "make docs" --allow "git push origin docs"
 ```
 
-`--allow` can be repeated. It works for `tdn run`, `tdn fix` and `tdn resume`, only for that one start of `tdn`, and for
-every card of a list. The agent must run the command alone, exactly as you wrote it, from the repository root. The
-receipt lists what you approved, so do not approve a command that contains a secret. This is not a sandbox: a script
-that pushes is not seen.
+`--allow` can be repeated. It works for `tdn run`, `tdn fix`, `tdn group` and `tdn resume`, only for that one start of
+`tdn`, and for every card of a list or a group. The agent must run the command alone, exactly as you wrote it, from the
+root of the working tree that it works in. The receipt lists what you approved, so do not approve a command that
+contains a secret. This is not a sandbox: a script that pushes is not seen.
 
 **If the task is not finished,** after three rounds by default or at the first agent error, `tdn` exits with 1 and
 prints what failed, and any command that needs your approval. Your branch is unchanged, the card stays `active`, and
@@ -183,8 +183,8 @@ subjects and says how many checks passed. `tdn` stops before the push if a commi
 local task branch, as the message of a merge does. It cannot judge what else the agent wrote into its commits.
 
 **It needs no approval.** `tdn` pushes the work itself. `--allow` is only for what the agent sends out. The receipt
-lists those approvals, also the ones from your user file, so a pull request with a committed card shows them. One for
-a private card does not.
+lists those approvals, also the ones from your user file, so a pull request with a committed card shows them. In one for
+a group, they are in the receipts of the tasks. One for a private card does not show them.
 
 **If the push or the pull request fails,** `tdn` exits with 1. `tdn resume` looks at GitHub and continues from there. It
 never overwrites the remote branch and never opens a second pull request for the same work.
@@ -235,7 +235,8 @@ there is nothing to do. Worktrees do not separate ports, databases or caches, an
 has your project installed in editable mode still points to your own working tree.
 
 **If a task is not finished,** no other task starts, those that run go on to their end, and your branch does not
-change. Ctrl-C stops all of them. `tdn resume` in your own working tree continues the group; give `--jobs` again.
+change. Ctrl-C stops all of them. `tdn resume` in your own working tree continues the group; give `--jobs` and
+`--allow` again.
 
 **If the checks fail on the whole group,** `tdn` starts no agent, because no card describes the repair. Commit one in
 the worktree that the message names, by hand or with `tdn run "<what to fix>"` there. Then use `tdn resume` in your
