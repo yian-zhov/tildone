@@ -4,25 +4,56 @@ from dataclasses import replace
 from tildone import card, close, config, git, state, work
 from tildone.errors import CannotStart, NotDone
 from tildone.run import branch_exists, enter_repository, refuse_dirty
+from tildone.several import card_on, deliver, go_on, watched
 
 
 def resume(card_id, options):
     enter_repository()
     with state.lock() as lock:
-        task = find(card_id)
+        todo = state.load_list()
+        task = find(card_id, todo)
+        if task is None:
+            resume_list(todo, card_id, options, lock)
+            return
         if not is_delivered(task):
             switch_to(task)
-            settings = load_settings(task, options)
-            with work.kept_open(task):
-                check_reproduction(task)
-                start = recover(task)
-                print(f"Task {task.card.id}, to be delivered to {task.target}. Checking the work as it is now:")
-                reproducing = task.reproducing
-                task, problems = work.settle(task, start, settings)
-                if problems or reproducing:
-                    print("Not finished yet. A new agent session continues.")
-                    work.finish(task, start, settings, lock, problems)
+            task = carry_on(task, options, lock)
         close.clean_up(task)
+
+
+def resume_list(todo, first, options, lock):
+    """Finish the cards that were interrupted, the one named `first` before the others, then start those left."""
+    saved = state.saved_ids()
+    interrupted = [name for name in todo.cards if name in saved and branch_exists(name)]
+    for name in sorted(interrupted, key=lambda name: name != first):
+        task = state.load(name)
+        # The checks of another card may have left files since this one was interrupted.
+        task = replace(task, known=task.known | todo.known)
+        if is_delivered(task):
+            todo = deliver(todo, task)
+            continue
+        switch_to(task)
+        with watched(todo, name, [other for other in todo.cards if other != name]):
+            todo = deliver(todo, carry_on(task, options, lock))
+    refuse_dirty(todo.known)
+    if git.head()[0] != todo.target:
+        git.run("switch", "--quiet", todo.target)
+    go_on(todo, options, lock)
+
+
+def carry_on(task, options, lock):
+    """Judge the branch as it is now, and work on it until the task is delivered."""
+    settings = load_settings(task, options)
+    with work.kept_open(task):
+        check_reproduction(task)
+        start = recover(task)
+        print(f"Task {task.card.id}, to be delivered to {task.target}. Checking the work as it is now:")
+        reproducing = task.reproducing
+        task, problems = work.settle(task, start, settings)
+        if problems or reproducing:
+            print("Not finished yet. A new agent session continues.")
+            task = work.finish(task, start, settings, lock, problems)
+    return task
 
 
 def load_settings(task, options):
@@ -34,7 +65,11 @@ def load_settings(task, options):
     return replace(config.load(options, began_with), project=config.read(config.PROJECT))
 
 
-def find(card_id):
+def find(card_id, todo):
+    """The task to resume, or None if that is the list `todo`. The list counts as one with the cards on it."""
+    listed = todo.cards if todo else ()
+    if card_id in listed:
+        return None
     saved = state.saved_ids()
     if card_id is not None:
         if card_id not in saved:
@@ -42,27 +77,25 @@ def find(card_id):
         if not branch_exists(card_id):
             raise CannotStart(f"cannot resume {card_id}: branch tdn/{card_id} does not exist")
         return state.load(card_id)
-    found = [state.load(name) for name in saved if branch_exists(name)]
+    found = [state.load(name) for name in saved if name not in listed and branch_exists(name)]
     if not found:
+        if todo:
+            return None
         raise CannotStart("there is nothing to resume in this working tree")
-    if len(found) > 1:
-        names = "\n".join(f"  {task.card.id}: {task.card.title}" for task in found)
-        raise CannotStart(f"more than one task can be resumed; give its id:\n{names}")
+    if todo or len(found) > 1:
+        names = [f"  {task.card.id}: {task.card.title}" for task in found]
+        if todo:
+            names = [f"  {', '.join(listed)}: a list; any of these ids continues it", *names]
+        raise CannotStart("more than one task can be resumed; give its id:\n" + "\n".join(names))
     return found[0]
 
 
 def is_delivered(task):
     tip = git.run("rev-parse", f"refs/heads/{task.branch}")
-    target = f"refs/heads/{task.target}"
-    if tip == task.base or not git.ok("merge-base", "--is-ancestor", tip, target):
+    if tip == task.base or not git.ok("merge-base", "--is-ancestor", tip, f"refs/heads/{task.target}"):
         return False
-    source = card.path(task.card.id)
-    if task.private:
-        status = card.load(task.card.id).status
-    elif git.run("ls-tree", "--name-only", target, "--", str(source)):
-        status = card.parse(git.run("show", f"{target}:{source}")).status
-    else:
-        status = "missing"
+    found = card.load(task.card.id) if task.private else card_on(task.target, task.card.id)
+    status = found.status if found else "missing"
     if status != "done":
         raise NotDone(
             f"{task.target} already contains {task.branch}, but tdn never verified that work "

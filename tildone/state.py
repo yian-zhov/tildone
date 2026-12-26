@@ -40,6 +40,14 @@ class Task:
         return self.fix and self.reproduction is None
 
 
+@dataclass(frozen=True)
+class List:
+    """Several tasks that run one after another. The cards themselves say which of them are done."""
+    cards: tuple  # all ids, in the order of the run
+    target: str
+    known: frozenset = frozenset()  # git.status() entries that the last delivered card's checks left
+
+
 def directory():
     return pathlib.Path(git.run("rev-parse", "--absolute-git-dir")) / "tildone"
 
@@ -63,11 +71,14 @@ def save(task):
             "failed": [[check, pack(result)] for check, result in task.reproduction.failed],
         },
     }
-    target = path(task.card.id)
+    write(path(task.card.id), fields)
+    return task
+
+
+def write(target, fields):
     draft = target.with_suffix(".tmp")
     draft.write_text(json.dumps(fields, indent=2), encoding="utf-8")
     os.replace(draft, target)
-    return task
 
 
 def load(card_id):
@@ -105,6 +116,32 @@ def unpack(fields):
 
 def delete(task):
     path(task.card.id).unlink()
+
+
+def list_path():
+    """Not a .json file: each of those is the state of the card with that name, and a card may have any id."""
+    return directory() / "list"
+
+
+def save_list(todo):
+    write(list_path(), {**vars(todo), "known": sorted(todo.known)})
+    return todo
+
+
+def load_list():
+    """The list that is not finished, or None."""
+    source = list_path()
+    if not source.exists():
+        return None
+    try:
+        fields = json.loads(source.read_text(encoding="utf-8"))
+        return List(**{**fields, "cards": tuple(fields["cards"]), "known": frozenset(fields["known"])})
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise StateError(f"cannot read the saved list {source}: {error!r}") from error
+
+
+def delete_list():
+    list_path().unlink()
 
 
 @contextlib.contextmanager
