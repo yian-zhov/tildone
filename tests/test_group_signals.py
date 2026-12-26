@@ -95,7 +95,6 @@ class InterruptTest(RunningGroupTestCase):
         self.assert_delivered(self.resume(), "a", "b")
         self.assertEqual(len(self.calls()), 2)
 
-
     def test_a_second_ctrl_c_does_not_wait_for_the_tasks(self):
         self.given("ab")
         note_the_task = f"ps -o ppid= -p $PPID > {self.temp}/task"
@@ -113,6 +112,27 @@ class InterruptTest(RunningGroupTestCase):
         self.go_on(task)
         self.wait_until_free()
         self.assert_nothing_runs("agent-a")
+
+    def test_a_second_ctrl_c_does_not_keep_a_task_from_restoring_its_card(self):
+        self.given("ab")
+        slow = shlex.quote(str(self.temp / "slow"))
+        git = self.bin / "git"
+        git.write_text(
+            f"#!/bin/sh\nif rm {slow} 2> /dev/null; then {self.touch('restoring')}; {self.until_file('go')}; fi\n"
+            f"exec {shlex.quote(shutil.which('git'))} \"$@\"\n"
+        )
+        git.chmod(0o755)
+        process = self.started("a", "b", steps={
+            "a": [f"echo broken > .tildone/tasks/a.md; touch {slow}; {self.waiting('agent-a')}"],
+        })
+        self.wait_for_files("agent-a")
+        process.send_signal(signal.SIGINT)
+        self.wait_for_files("restoring")
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(timeout=30), 130)
+        (self.temp / "go").touch()
+        self.wait_until_free()
+        self.assertIn("status: active\n", (self.tree("a") / ".tildone/tasks/a.md").read_text())
 
     def go_on(self, pid):
         try:
