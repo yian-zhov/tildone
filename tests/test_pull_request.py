@@ -145,6 +145,15 @@ class DeliveryTest(PullRequestTestCase):
         self.assertIn("## Reproduction", pull["body"])
 
 
+class HelpTest(PullRequestTestCase):
+    def test_exit_code_1_also_stands_for_a_delivery_that_failed(self):
+        for verb in ("run", "fix", "resume"):
+            shown = self.tdn("--help", verb=verb)
+            self.assert_exit(shown, 0)
+            self.assertIn("with --pr, also when the checks passed but the delivery failed", shown.stdout)
+            self.assertNotIn("the card stays open", shown.stdout)
+
+
 class WithoutACardTest(PullRequestTestCase):
     """The two steps can be used for work that is not one card."""
 

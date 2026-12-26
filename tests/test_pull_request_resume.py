@@ -188,6 +188,27 @@ class CardOnAListTest(TwoCardsTestCase):
         self.assertEqual([pull["headRefName"] for pull in self.pulls()], [CARD_BRANCH])
 
 
+class NewCardOnAListTest(PullRequestTestCase):
+    """The cards were never committed, so only the task branch has the one that is worked on."""
+
+    def write_card(self, name):
+        self.write(f".tildone/tasks/{name}.md", CARD.format(id=name, status="open", deps=""))
+
+    def test_a_card_whose_delivery_failed_is_not_reported_as_done(self):
+        self.write_card("add-out")
+        self.write_card("other")
+        self.assert_exit(self.tdn("add-out", "other", "--attempts", "1", steps=["true"]), 1)
+        self.git("switch", "-q", "main")
+        self.git("branch", "-q", "-D", CARD_BRANCH)
+        self.write_card("add-out")
+        self.assert_exit(self.tdn("add-out", "--pr", "--attempts", "1", steps=["exit 99", "true"]), 1)
+        self.plan(create="refuse")
+        result = self.resume(steps=[WORK])
+        self.assert_exit(result, 1)
+        self.assertIn("fake gh: refused", result.stderr)
+        self.assertIn("Stopped at add-out. Done: none. Left: other.", result.stdout)
+
+
 class UntilTheMergeTest(TwoCardsTestCase):
     def setUp(self):
         super().setUp()
