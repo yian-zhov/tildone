@@ -2,7 +2,7 @@
 
 **Coding agents that work til it's done, and prove it.**
 
-> Status: early. `tdn init`, `tdn run` and `tdn resume` work with the real Claude Code on small tasks.
+> Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks.
 > [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
@@ -88,6 +88,39 @@ branch, which is left checked out. Continue it with `tdn resume`, or delete the 
 yourself. `tdn` then writes the same files and never commits them. Receipts leave out command output, because it
 can contain secrets.
 
+## Fix a bug
+
+```bash
+tdn fix "The total ignores the discount" --check "python3 -m unittest discover -s tests" --expect "110.00"
+```
+
+This is a run that must show the bug before it fixes it:
+
+1. The agent adds a test for the bug and commits it, without fixing anything. A check that passed before any work must
+   now fail. A timeout does not count.
+2. The failure is confirmed, as below.
+3. A new agent session fixes the bug. The task is done when every check passes, as in a run.
+
+At least one check must pass before the work begins and be able to run the new test, so give the command for the whole
+test suite. The receipt adds which commit showed the bug, which checks failed there, and who confirmed it.
+
+**There are three ways to confirm that the failure is the bug:**
+
+- `--expect TEXT`: every check that newly fails must have this text in its output. If it does, `tdn` goes on without
+  asking. Choose text that a broken test would not print, such as the wrong value.
+- Without `--expect`, `tdn` shows the end of the output and the files that changed, and asks you. No answer is no.
+- `--repro CMD`: you already have a command that fails because of the bug. `tdn` runs it before any work, applies
+  `--expect` or asks you, and starts the agent with the fix.
+
+**The files of the reproduction are frozen.** If the fix changes one of them, the task is not done, and the agent is
+told to restore it. If your own branch changes one in the meantime, the task ends, and you start again from there. With
+`--repro` nothing is frozen, because `tdn` cannot know which files the command reads. So look in the receipt's list of
+changed files for the ones that your command uses.
+
+**If the bug is not reproduced,** or you answer no, nothing is fixed. `tdn` exits with 1, your branch is unchanged and
+the work stays on the task branch. Correct the test there, commit it and use `tdn resume`, or start again with a better
+description. A wrong test that was confirmed cannot be changed later; start again.
+
 ## Resume
 
 ```bash
@@ -102,6 +135,8 @@ judges the repository as it is now:
   fix the last problem by hand, commit, and resume.
 - Otherwise it starts a new agent session with the task and the problems it just found. Uncommitted work on the
   task branch is kept for that session. The limit on rounds starts again.
+- For `tdn fix`, it also knows whether the bug was already shown and confirmed. If not, it first judges what is on the
+  task branch as a test for the bug, and may ask you again.
 - If the work was already delivered, it only cleans up. If someone merged the task branch before the checks
   passed, it says so and changes nothing.
 

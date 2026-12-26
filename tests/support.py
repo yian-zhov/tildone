@@ -115,9 +115,10 @@ class RunTestCase(unittest.TestCase):
             input=stdin, capture_output=True, text=True, timeout=60,
         )
 
-    def resume(self, *args, steps=()):
+    def resume(self, *args, steps=(), stdin=""):
         """Resume with agent steps that follow the calls already made."""
-        return self.tdn(*args, steps=["exit 99"] * len(self.calls()) + list(steps), verb="resume")
+        steps = ["exit 99"] * len(self.calls()) + list(steps)
+        return self.tdn(*args, steps=steps, stdin=stdin, verb="resume")
 
     def hook(self, name, script):
         path = self.repo / ".git/hooks" / name

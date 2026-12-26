@@ -31,7 +31,7 @@ def render(task, verified, after, settings, finished, changed):
         "",
         "## Checks",
     ]
-    if is_weak(task.before):
+    if is_weak(task.before) and not task.fix:
         lines += ["", f"Note: {WEAK}."]
     for check, old, new in zip(task.card.done_when, task.before, after):
         lines += [
@@ -41,5 +41,25 @@ def render(task, verified, after, settings, finished, changed):
             f"- before: {old.outcome} ({old.seconds:.1f} s)",
             f"- after: {new.outcome} ({new.seconds:.1f} s)",
         ]
+    if task.fix:
+        lines += reproduction(task)
     lines += ["", "## Changed files", "", *(f"- {name}" for name in changed), ""]
     return "\n".join(lines)
+
+
+def reproduction(task):
+    shown = task.reproduction
+    lines = [
+        "",
+        "## Reproduction",
+        "",
+        f"- Commit: {shown.commit}",
+        f"- Confirmed by: {'the user' if task.expected is None else f'expected text: {task.expected}'}",
+        f"- Frozen files:{'' if shown.files else ' none'}",
+        *(f"  - {how}: {path}" for how, path in shown.files),
+        "",
+        "Failed there:",
+    ]
+    for check, result in shown.failed:
+        lines += ["", f"    {check}", "", f"- {result.outcome} ({result.seconds:.1f} s)"]
+    return lines

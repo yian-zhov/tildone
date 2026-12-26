@@ -9,6 +9,7 @@ from typing import Optional
 
 from tildone import card, git, process
 from tildone.errors import CannotStart
+from tildone.reproduction import Reproduction
 
 
 class StateError(Exception):
@@ -26,10 +27,17 @@ class Task:
     project: Optional[str]  # the project file when the task began
     sessions: tuple = ()
     rounds: int = 0
+    fix: bool = False  # the bug must be shown before it is fixed
+    expected: Optional[str] = None  # what the failing output must contain; None: the user is asked
+    reproduction: Optional[Reproduction] = None  # None until it is confirmed
 
     @property
     def branch(self):
         return f"tdn/{self.card.id}"
+
+    @property
+    def reproducing(self):
+        return self.fix and self.reproduction is None
 
 
 def directory():
@@ -48,8 +56,12 @@ def save(task):
     fields = {
         **vars(task),
         "card": card.render(task.card),
-        "before": [{"outcome": result.outcome, "seconds": result.seconds} for result in task.before],
+        "before": [pack(result) for result in task.before],
         "known": sorted(task.known),
+        "reproduction": task.reproduction and {
+            **vars(task.reproduction),
+            "failed": [[check, pack(result)] for check, result in task.reproduction.failed],
+        },
     }
     target = path(task.card.id)
     draft = target.with_suffix(".tmp")
@@ -65,12 +77,30 @@ def load(card_id):
         return Task(**{
             **fields,
             "card": card.parse(fields["card"]),
-            "before": tuple(process.Result(stdout="", stderr="", **result) for result in fields["before"]),
+            "before": tuple(unpack(result) for result in fields["before"]),
             "known": frozenset(fields["known"]),
             "sessions": tuple(fields["sessions"]),
+            "reproduction": load_reproduction(fields.get("reproduction")),
         })
     except (OSError, ValueError, TypeError, KeyError, card.CardError) as error:
         raise StateError(f"cannot read the saved state {source}: {error!r}") from error
+
+
+def load_reproduction(fields):
+    return fields and Reproduction(
+        commit=fields["commit"],
+        failed=tuple((check, unpack(result)) for check, result in fields["failed"]),
+        files=tuple((how, path) for how, path in fields["files"]),
+    )
+
+
+def pack(result):
+    """Leave out the output, because it can contain secrets."""
+    return {"outcome": result.outcome, "seconds": result.seconds}
+
+
+def unpack(fields):
+    return process.Result(stdout="", stderr="", **fields)
 
 
 def delete(task):

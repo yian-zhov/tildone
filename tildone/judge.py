@@ -72,12 +72,18 @@ def card_is_intact(expected):
     return source.exists() and source.read_bytes() == card.render(expected).encode("utf-8")
 
 
-def judge_checks(task, verified, results):
+def judge_checks(task, results):
     problems = []
     for check, result in zip(task.card.done_when, results):
         if not result.ok:
             output = tail(result.stdout, AGENT_TAIL)
             problems.append(f"Check failed: {check}\n{result.outcome}\n{output}".rstrip())
+    return problems
+
+
+def judge_side_effects(task, verified):
+    """What running the checks did to the work. This counts whether they pass or fail."""
+    problems = []
     changed = git.tracked(git.status() - task.known)
     if changed:
         problems.append(f"Running the checks changed tracked files:\n{git.paths(changed)}")

@@ -30,8 +30,15 @@ write inline scripts. Use only tools the repository shows it already uses, in it
 documentation or existing tests; do not assume that anything else is installed. Use as few commands as the
 task needs. Do not do the task.
 
-Task:
+"""
+PROPOSE_FOR_FIX = """The task is to fix a bug. A test that shows the bug is added first, and only then is
+the bug fixed. So propose commands that pass now, before that test exists, and that will run it once it is there.
 
+"""
+RULES = """Rules:
+- Commit all of the work to the current branch, and leave no uncommitted or untracked files.
+- Do not change anything in .tildone/.
+- Do not switch branches and do not push.
 """
 WORK = """Do the task below in this repository.
 
@@ -41,13 +48,43 @@ It is done when each of these commands exits 0 on the committed work:
 
 {checks}
 
-Rules:
-- Commit all of the work to the current branch, and leave no uncommitted or untracked files.
-- Do not change anything in .tildone/.
-- Do not switch branches and do not push.
-- Do not weaken, skip or special-case the checks.
+""" + RULES + """- Do not weaken, skip or special-case the checks.
 
 The commands are run again after you finish. Only their results count.
+"""
+REPRODUCE = """Add a test that shows the bug below in this repository. Do not fix the bug: that is a
+later step.
+
+{body}
+
+These commands passed before any work:
+
+{checks}
+
+On the committed work, at least one of them must fail because of the bug. None may fail for another reason, such
+as a broken import, a typo or a style rule. A timeout does not count: a test for a hang needs its own, shorter
+limit.
+{expected}
+""" + RULES + """- Change only tests. Every file that you add, change or delete now must stay as it is while the bug
+  is fixed.
+
+The commands are run again after you finish. Only their results count.
+"""
+EXPECTED = """
+The output of each command that fails must contain this text, as an effect of the bug:
+
+    {text}
+"""
+SHOWN = """
+This task fixes a bug. At commit {commit}, these commands failed because of it:
+
+{checks}
+"""
+FROZEN = """
+The test for the bug is part of that commit. These files must stay exactly as they are there, so fix the bug in
+other files:
+
+{files}
 """
 CONTINUE = """
 An earlier run of this task was interrupted, so the branch may already hold part of the work. Look at
@@ -61,6 +98,7 @@ AGAIN = """The task is not done yet. These problems were found after your last t
 
 Fix them. The same rules apply, including committing all of the work to the current branch.
 """
+STILL_REPRODUCING = "This is still the step that shows the bug. Do not fix the bug yet.\n"
 
 
 class AgentError(Exception):
@@ -68,22 +106,45 @@ class AgentError(Exception):
 
 
 def first_prompt(card):
-    checks = "\n".join(f"- {check}" for check in card.done_when)
-    return WORK.format(body=card.body or card.title, checks=checks)
+    return WORK.format(body=card.body or card.title, checks=bullets(card.done_when))
 
 
-def continue_prompt(card, problems):
-    return first_prompt(card) + CONTINUE.format(problems="\n\n".join(problems))
+def prompt(task, problems):
+    """What a new session gets for the step that the task is in. `problems` are those that resume found."""
+    text = reproduce_prompt(task) if task.reproducing else first_prompt(task.card)
+    if task.reproduction:
+        text += shown_prompt(task.reproduction)
+    return text + (CONTINUE.format(problems="\n\n".join(problems)) if problems else "")
 
 
-def again(problems):
-    return AGAIN.format(problems="\n\n".join(problems))
+def reproduce_prompt(task):
+    return REPRODUCE.format(
+        body=task.card.body or task.card.title,
+        checks=bullets(check for check, old in zip(task.card.done_when, task.before) if old.ok),
+        expected="" if task.expected is None else EXPECTED.format(text=task.expected),
+    )
 
 
-def propose(request, timeout, lock):
+def shown_prompt(shown):
+    text = SHOWN.format(commit=shown.commit, checks=bullets(check for check, _ in shown.failed))
+    if shown.files:
+        text += FROZEN.format(files=bullets(f"{how}: {path}" for how, path in shown.files))
+    return text
+
+
+def bullets(items):
+    return "\n".join(f"- {item}" for item in items)
+
+
+def again(task, problems):
+    return AGAIN.format(problems="\n\n".join(problems)) + (STILL_REPRODUCING if task.reproducing else "")
+
+
+def propose(request, timeout, lock, fix):
     schema = json.dumps(CHECKS_SCHEMA)
     options = ["--tools", "Read,Glob,Grep", "--json-schema", schema]
-    reply = call(PROPOSE + request, options, timeout, lock)
+    prompt = PROPOSE + (PROPOSE_FOR_FIX if fix else "") + "Task:\n\n" + request
+    reply = call(prompt, options, timeout, lock)
     output = reply.get("structured_output")
     checks = output.get("checks") if isinstance(output, dict) else None
     # The user approves what the terminal shows, so nothing in a command may be invisible.

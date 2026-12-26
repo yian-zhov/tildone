@@ -4,3 +4,7 @@ class CannotStart(Exception):
 
 class NotDone(Exception):
     """The task is not finished; the message says what is missing."""
+
+
+class CannotContinue(NotDone):
+    """No later run can finish this task either."""
