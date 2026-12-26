@@ -35,7 +35,7 @@ def render(task, verified, after, settings, finished, changed):
     ]
     if is_weak(task.before) and not task.fix:
         lines += ["", f"Note: {WEAK}."]
-    for check, old, new in zip(task.card.done_when, task.before, after):
+    for check, old, new in zip(task.checks, task.before, after):
         lines += [
             "",
             f"    {check}",
@@ -45,6 +45,30 @@ def render(task, verified, after, settings, finished, changed):
         ]
     if task.fix:
         lines += reproduction(task)
+    lines += ["", "## Changed files", "", *(f"- {name}" for name in changed), ""]
+    return "\n".join(lines)
+
+
+def group_path(name):
+    """No card has this name, because an id has no dot."""
+    return RECEIPTS / f"group.{name}.md"
+
+
+def render_group(todo, cards, verified, checks, results, finished, changed):
+    lines = [
+        f"# Receipt: a group of {len(cards)} tasks",
+        "",
+        *(f"- {found.id}: {found.title}" for found in cards),
+        "",
+        f"- Target branch: {todo.target}",
+        f"- Base commit: {todo.base}",
+        f"- Verified commit: {verified}",
+        f"- Finished: {finished:%Y-%m-%dT%H:%M:%SZ}",
+        "",
+        "## Checks",
+    ]
+    for check, result in zip(checks, results):
+        lines += ["", f"    {check}", "", f"- {result.outcome} ({result.seconds:.1f} s)"]
     lines += ["", "## Changed files", "", *(f"- {name}" for name in changed), ""]
     return "\n".join(lines)
 

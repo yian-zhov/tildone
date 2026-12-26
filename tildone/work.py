@@ -16,10 +16,12 @@ def settle(task, start, settings):
     problems = judge.judge_work(task, start, settings)
     if shown:
         problems += reproduction.judge_files(shown, git.head()[1])
+    if task.home and not problems:
+        problems = merge_group(task)
     if problems:
         return task, problems
     verified = git.head()[1]
-    after = judge.run_checks(task.card.done_when, settings.check_timeout)
+    after = judge.run_checks(task.checks, settings.check_timeout)
     problems = judge.judge_side_effects(task, verified)
     entries = git.status()
     task = state.save(replace(task, known=task.known | (entries - git.tracked(entries))))
@@ -29,6 +31,24 @@ def settle(task, start, settings):
     if not problems:
         task = close.close(task, verified, after, settings)
     return task, problems
+
+
+def merge_group(task):
+    """Bring in what other tasks added to the group branch, so that the checks run on the tree that is added."""
+    group = f"refs/heads/{task.target}"
+    if git.ok("merge-base", "--is-ancestor", group, "HEAD"):
+        return []
+    print(f"  {task.target} moved. Merging it before the checks.")
+    result = git.call(("merge", "--no-ff", "--no-edit", group), (0, 1, 2, 128))
+    if result.returncode == 0:
+        return []
+    output = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
+    if not git.ok("rev-parse", "--quiet", "--verify", "MERGE_HEAD"):
+        raise git.GitError(f"git merge failed: {output}")
+    return [
+        f"The branch was merged with {task.target}, which has the work of other tasks, and the merge has conflicts. "
+        f"Resolve them so that both sides keep their purpose, then use `git add` and `git commit`:\n{output}"
+    ]
 
 
 def settle_reproduction(task, commit, results, problems):
@@ -66,7 +86,7 @@ def work(task, start, prompt, settings, lock):
         reproduction.check_target(task)
         task = state.save(replace(task, rounds=task.rounds + 1))
         print(f"Round {number} of {settings.attempts}{step}: the agent is working...")
-        agent.work(prompt, session, number == 1, task.card.done_when, settings, lock)
+        agent.work(prompt, session, number == 1, task.checks, settings, lock)
         task, problems = settle(task, start, settings)
         if not problems:
             return task

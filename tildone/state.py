@@ -34,22 +34,44 @@ class Task:
     place: Optional[Place] = None  # where the pull request goes; None: the target gets the work directly
     commit: Optional[str] = None  # what the pull request must hold, once every check has passed
     approved: tuple = ()  # every approval that a run of this task had, for the receipt only
+    home: Optional[str] = None  # the working tree where its group was started; None: the task is in no group
+    setup: Optional[str] = None  # runs before the checks, and is judged as the first of them
 
     @property
     def branch(self):
         return f"tdn/{self.card.id}"
 
     @property
+    def checks(self):
+        return with_setup(self.setup, self.card.done_when)
+
+    @property
     def reproducing(self):
         return self.fix and self.reproduction is None
 
 
+GROUP = "tdn-group/"  # before the name of a group in its branch
+
+
+def with_setup(setup, checks):
+    return checks if setup is None else (setup, *checks)
+
+
 @dataclass(frozen=True)
 class List:
-    """Several tasks that run one after another. The cards themselves say which of them are done."""
+    """Several tasks that run one after another, or a group. The cards themselves say which of them are done."""
     cards: tuple  # all ids, in the order of the run
     target: str
-    known: frozenset = frozenset()  # git.status() entries that the last delivered card's checks left
+    known: frozenset = frozenset()  # git.status() entries that the last checks left; of a group, the acceptance
+    branch: Optional[str] = None  # the group branch; None: this is a list, and the target gets each task by itself
+    base: Optional[str] = None  # where the group branch began
+    place: Optional[Place] = None  # as for a task
+    commit: Optional[str] = None  # as for a task
+
+    @property
+    def name(self):
+        """What a group is called: the id of the first card that the user named."""
+        return self.branch[len(GROUP):]
 
 
 def directory():
@@ -137,7 +159,7 @@ def list_path():
 
 
 def save_list(todo):
-    write(list_path(), {**vars(todo), "known": sorted(todo.known)})
+    write(list_path(), {**vars(todo), "known": sorted(todo.known), "place": todo.place and vars(todo.place)})
     return todo
 
 
@@ -148,7 +170,12 @@ def load_list():
         return None
     try:
         fields = json.loads(source.read_text(encoding="utf-8"))
-        return List(**{**fields, "cards": tuple(fields["cards"]), "known": frozenset(fields["known"])})
+        return List(**{
+            **fields,
+            "cards": tuple(fields["cards"]),
+            "known": frozenset(fields["known"]),
+            "place": fields.get("place") and Place(**fields["place"]),
+        })
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise StateError(f"cannot read the saved list {source}: {error!r}") from error
 

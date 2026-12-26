@@ -54,9 +54,9 @@ def run(command, timeout, stdin="", merge=False, keep=(), env=None):
         return Result(outcome, read(out), read(err), time.monotonic() - started)
 
 
-def kill_group(group):
+def kill_group(group, number=signal.SIGKILL):
     try:
-        os.killpg(group, signal.SIGKILL)
+        os.killpg(group, number)
     except (ProcessLookupError, PermissionError):
         # Nothing is left to kill. macOS reports a group of only zombies as a permission error.
         pass

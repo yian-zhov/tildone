@@ -2,11 +2,11 @@
 import contextlib
 from dataclasses import replace
 
-from tildone import approval, card, close, config, git, state
+from tildone import approval, card, close, config, git, state, worktree
 from tildone.errors import CannotStart
 from tildone.run import (
-    branch_exists, carry, check_deps, check_open, enter_repository, find_target, is_private, prepare, refuse_branch,
-    refuse_dirty,
+    branch_exists, card_on, carry, check_deps, check_open, enter_repository, find_target, is_private, prepare,
+    refuse_branch, refuse_dirty,
 )
 
 
@@ -24,6 +24,11 @@ def fitting_cards(names, checks):
     """The cards, if the whole list can run. The conditions are judged in the order that docs/design.md gives."""
     cards = [named_card(name) for name in names]
     earlier = state.load_list()
+    if earlier and earlier.branch:
+        raise CannotStart(
+            f"an earlier group is not finished: {', '.join(earlier.cards)}\n`tdn resume` continues it. "
+            f"These commands drop it, with all work that is only there:\n{worktree.how_to_drop(earlier)}"
+        )
     if earlier:
         raise CannotStart(
             f"an earlier list is not finished: {', '.join(earlier.cards)}\n`tdn resume` continues it. "
@@ -158,7 +163,7 @@ def status(name, branch):
     """What a card says on a branch. A card that Git does not track is private or new: its file counts everywhere."""
     try:
         if git.head()[0] != branch:
-            found = card_on(branch, name)
+            found = card_on(f"refs/heads/{branch}", name)
             if found:
                 return found.status
             if git.run("ls-files", "--", str(card.path(name))):
@@ -166,11 +171,3 @@ def status(name, branch):
         return card.load(name).status
     except card.CardError:
         return None  # the card is read again when it is its turn, and the error is shown then
-
-
-def card_on(branch, card_id):
-    """The committed card on a branch, or None."""
-    revision, source = f"refs/heads/{branch}", card.path(card_id)
-    if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
-        return None
-    return card.parse(git.run("show", f"{revision}:{source}"))

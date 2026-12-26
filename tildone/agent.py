@@ -5,6 +5,7 @@ import pathlib
 import shlex
 import sys
 import textwrap
+from dataclasses import replace
 
 from tildone import process, state
 
@@ -125,7 +126,10 @@ def exceptions(approved):
 
 def prompt(task, problems, approved):
     """What a new session gets for the step that the task is in. `problems` are those that resume found."""
-    text = reproduce_prompt(task, approved) if task.reproducing else first_prompt(task.card, approved)
+    text = (
+        reproduce_prompt(task, approved) if task.reproducing
+        else first_prompt(replace(task.card, done_when=task.checks), approved)
+    )
     if task.reproduction:
         text += shown_prompt(task.reproduction)
     if task.place and task.private:

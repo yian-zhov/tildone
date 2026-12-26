@@ -44,7 +44,7 @@ def close(task, verified, after, settings):
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(text, encoding="utf-8")
         commit(task, "close", own_paths(task))
-        if not task.place:
+        if not (task.place or task.home):  # a task of a group is added by the process that started it
             # Fetching from the repository itself moves the branch only if that is a fast-forward.
             git.run("fetch", "--quiet", ".", f"refs/heads/{task.branch}:refs/heads/{task.target}")
     except (git.GitError, OSError, KeyboardInterrupt):
@@ -57,7 +57,8 @@ def close(task, verified, after, settings):
 def check_target(task, verified):
     """The checks count only if they ran on a tree that holds everything the target has.
 
-    A pull request can wait while its target moves on, and its merge is not in tdn's hands.
+    A pull request can wait while its target moves on, and its merge is not in tdn's hands. A task of a group that is
+    behind its target is checked again before it is added.
     """
     target = f"refs/heads/{task.target}"
     if not git.ok("merge-base", "--is-ancestor", task.base, target):
@@ -65,7 +66,7 @@ def check_target(task, verified):
             f"The checks pass, but {task.target} no longer contains {task.base}, where the task began. "
             "tdn does not deliver to a rewritten branch."
         )
-    if not task.place and not git.ok("merge-base", "--is-ancestor", target, verified):
+    if not (task.place or task.home) and not git.ok("merge-base", "--is-ancestor", target, verified):
         raise NotDone(
             f"The checks pass, but {task.target} moved, and they did not run on its new commits. "
             f"On {task.branch}, run `git merge {task.target}` and then resume."
@@ -74,17 +75,20 @@ def check_target(task, verified):
 
 def reopen(task):
     """Undo a close that was not delivered, whether it stopped before or after its commit."""
-    paths = own_paths(task)
-    if git.run("log", "-1", "--format=%s") == subject(task, "close"):
+    undo(subject(task, "close"), own_paths(task), receipt.path(task.card.id))
+    card.save(task.card)
+
+
+def undo(message, paths, source):
+    """Take back the closing commit with this message, if it is the last one, and the receipt `source`."""
+    if git.run("log", "-1", "--format=%s") == message:
         if set(git.changed("HEAD^", "HEAD")) <= set(paths):
             git.run("reset", "--quiet", "HEAD^")
     git.run("reset", "--quiet", "--", *paths)
-    source = receipt.path(task.card.id)
     if git.run("ls-files", "--", str(source)):
         git.run("checkout", "--quiet", "--", str(source))
     else:
         source.unlink(missing_ok=True)
-    card.save(task.card)
 
 
 def clean_up(task):

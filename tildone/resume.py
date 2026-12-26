@@ -1,21 +1,28 @@
 """Continue an interrupted task from what the repository holds now, not from what the last run said."""
 from dataclasses import replace
 
-from tildone import approval, card, close, config, git, state, work
+from tildone import approval, card, close, config, git, group, state, work
 from tildone.errors import CannotStart, NotDone
-from tildone.run import branch_exists, enter_repository, refuse_dirty
-from tildone.several import card_on, deliver, go_on, watched
+from tildone.run import branch_exists, card_on, enter_repository, refuse_dirty
+from tildone.several import deliver, go_on, watched
 
 
-def resume(card_id, options):
+def resume(card_id, options, jobs=None):
     enter_repository()
     with state.lock() as lock:
         todo = state.load_list()
         task = find(card_id, todo)
+        if task is None and todo.branch:
+            group.resume_group(todo, options, jobs or 1, lock)
+            return
+        if jobs is not None:
+            raise CannotStart("--jobs is only for a group")
         if task is None:
             show_approved(options)
             resume_list(todo, card_id, options, lock)
             return
+        if task.home:
+            raise CannotStart(f"{task.card.id} belongs to a group; use `tdn resume` in {task.home}")
         task = current(task)
         if not is_closed(task):  # otherwise no agent starts, so an approval has no use
             show_approved(options)
@@ -93,7 +100,8 @@ def find(card_id, todo):
     if todo or len(found) > 1:
         names = [f"  {task.card.id}: {task.card.title}" for task in found]
         if todo:
-            names = [f"  {', '.join(listed)}: a list; any of these ids continues it", *names]
+            kind = "a group" if todo.branch else "a list"
+            names = [f"  {', '.join(listed)}: {kind}; any of these ids continues it", *names]
         raise CannotStart("more than one task can be resumed; give its id:\n" + "\n".join(names))
     return found[0]
 
@@ -113,7 +121,7 @@ def is_delivered(task):
     tip = git.run("rev-parse", f"refs/heads/{task.branch}")
     if tip == task.base or not git.ok("merge-base", "--is-ancestor", tip, f"refs/heads/{task.target}"):
         return False
-    found = card.load(task.card.id) if task.private else card_on(task.target, task.card.id)
+    found = card.load(task.card.id) if task.private else card_on(f"refs/heads/{task.target}", task.card.id)
     status = found.status if found else "missing"
     if status != "done":
         raise NotDone(

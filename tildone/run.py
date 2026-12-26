@@ -30,12 +30,20 @@ def run(request, checks, options, fix=False, expected=None, repro=None, pr=False
         close.clean_up(carry(replace(task, place=place), settings, lock))
 
 
-def prepare(found, target, base, settings, fix=False, expected=None, repro=None):
-    """Run the checks before any work. Nothing is saved or created yet."""
+def prepare(found, target, base, settings, fix=False, expected=None, repro=None, home=None):
+    """Run the checks before any work. Nothing is saved or created yet.
+
+    `home` is given for a task of a group. Its own working tree is detached at `base`.
+    """
     active = replace(found, status="active")
     private = is_private(found.id)
+    setup = settings.setup if home else None
     print(f"Task {found.id}, to be delivered to {target}. Checks before any work:")
-    before, known = judge.run_first(active.done_when, settings.check_timeout, (target, base))
+    before, known = judge.run_first(
+        state.with_setup(setup, active.done_when), settings.check_timeout, ("" if home else target, base)
+    )
+    if setup and not before[0].ok:
+        raise CannotStart(f"the `setup` command failed ({before[0].outcome}): {setup}")
     shown = None
     if repro is not None:
         shown = reproduction.from_command(repro, expected, active.done_when, before, base)
@@ -48,7 +56,7 @@ def prepare(found, target, base, settings, fix=False, expected=None, repro=None)
     project = None if settings.project is None else settings.project.decode("utf-8")
     return state.Task(
         active, target, base, private, before, known, project,
-        fix=fix, expected=expected, reproduction=shown, approved=settings.approved,
+        fix=fix, expected=expected, reproduction=shown, approved=settings.approved, home=home, setup=setup,
     )
 
 
@@ -89,12 +97,13 @@ def refuse_dirty(known=frozenset()):
 
 
 def branch_exists(card_id):
-    return git.ok("show-ref", "--verify", "--quiet", f"refs/heads/tdn/{card_id}")
+    return git.is_branch(f"tdn/{card_id}")
 
 
 def existing_card(request, checks, repro):
     if not card.ID.fullmatch(request):
         return None
+    refuse_group(request)
     refuse_branch(request)
     if not card.path(request).exists():
         raise CannotStart(
@@ -129,6 +138,28 @@ def refuse_branch(card_id):
             f"{remote} exists, so a pull request may already hold this task; "
             "to start again, delete the branch there and run `git fetch --prune`"
         )
+    for ref in git.run("for-each-ref", "--format=%(refname)", "refs/remotes/*/tdn-group/*").splitlines():
+        found = card_on(ref, card_id)
+        if found and found.status == "done":
+            raise CannotStart(
+                f"{card_id} is done on {ref[len('refs/remotes/'):]}, so a pull request may already hold it; "
+                "to start again, delete the branch there and run `git fetch --prune`"
+            )
+
+
+def refuse_group(card_id):
+    """The target cannot show that a group already has this card."""
+    todo = state.load_list()
+    if todo and todo.branch and card_id in todo.cards:
+        raise CannotStart(f"{card_id} belongs to a group that is not finished; `tdn resume` continues it")
+
+
+def card_on(revision, card_id):
+    """The committed card there, or None."""
+    source = card.path(card_id)
+    if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
+        return None
+    return card.parse(git.run("show", f"{revision}:{source}"))
 
 
 def check_open(found):

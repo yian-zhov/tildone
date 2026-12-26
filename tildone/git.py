@@ -24,6 +24,10 @@ def ok(*args):
     return call(args, (0, 1)).returncode == 0
 
 
+def is_branch(name):
+    return ok("show-ref", "--verify", "--quiet", f"refs/heads/{name}")
+
+
 def head():
     """The current branch, empty when detached, and the current commit."""
     return run("branch", "--show-current"), run("rev-parse", "HEAD")

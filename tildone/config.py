@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 from dataclasses import dataclass
+from typing import Optional
 
 from tildone import approval, card
 from tildone.rules import OUTBOUND, PLACEHOLDERS, RULES
@@ -32,6 +33,8 @@ class Config:
     agent_timeout: int
     check_timeout: int
     checks: tuple  # what every new task in this project must pass
+    groups: bool  # whether `tdn group` may start one
+    setup: Optional[str]  # what prepares a new working tree of a group before its checks
     messages: dict  # built-in rules that are on: name -> the user's text, or None
     commands: dict  # rules the user added: name -> shell command
     turned_off: tuple  # built-in rules that are off
@@ -50,7 +53,9 @@ def options(limits, allow):
 def load(options, project):
     """Merge the user file, the content of a project file or None, and the command line."""
     layers = [(user_path(), options.user), (PROJECT, project)]
-    values = {**LIMITS, "checks": (), "allow": (), "rules": {name: True for name in RULES}}
+    values = {
+        **LIMITS, "checks": (), "allow": (), "groups": False, "setup": None, "rules": {name: True for name in RULES},
+    }
     for path, data in layers:
         if data is not None:
             try:
@@ -116,6 +121,17 @@ def merge(values, layer, is_user):
             if not is_user:
                 raise ValueError("allow: only the user file may approve commands")
             values[name] = allowed(value)
+        elif name == "groups":
+            if not isinstance(value, bool):
+                raise ValueError("groups: must be true or false")
+            values[name] = value
+        elif name == "setup":
+            if is_user:
+                raise ValueError("setup: only a project file may name the command")
+            if not isinstance(value, str):
+                raise ValueError("setup: must be a shell command")
+            card.check_line(name, value)
+            values[name] = value
         elif name == "rules":
             if not isinstance(value, dict):
                 raise ValueError("rules: must be an object with a rule's name for each key")
