@@ -1,7 +1,7 @@
 # TilDone design
 
-Status: the first version's scope is decided, and [`tdn fix`](#fix) is planned as the next addition. The README says
-which parts work today.
+Status: the first version's scope is decided, and [`tdn fix`](#fix) is added to it. The README says which parts work
+today.
 
 ## Problem
 
@@ -19,7 +19,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 - A new user gets one finished, verified task without writing any configuration.
 - Interrupted work resumes from the actual state of the repository.
 - Every closed task has a receipt a person can read.
-- A bug fix can be required to show the bug first (planned).
+- A bug fix can be required to show the bug first.
 - Personal configuration plugs in without a fork.
 
 ## Non-goals for the first version
@@ -37,7 +37,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 |---|---|---|
 | 1. Core | configuration, hook runner, receipts | yes |
 | 2. Rules | a few enforced rules, one page of principles | yes |
-| 3. Workflows | run and resume; fix is planned | yes |
+| 3. Workflows | run, fix and resume | yes |
 | 4. Packs | optional features, such as task groups | no |
 | 5. Personal configuration | a user's own settings, rules and packs | user supplied |
 
@@ -108,13 +108,13 @@ Git directory. It never enters history, so a run can be resumed only in the dire
 
 ## Fix
 
-Planned, not implemented yet. `tdn fix "<bug>"` is a run that must show the bug before it fixes it. A test written
-after the fix may pass for any reason; a test that failed on the old code and passes on the new code is evidence.
+`tdn fix "<bug>"` is a run that must show the bug before it fixes it. A test written after the fix may pass for any
+reason; a test that failed on the old code and passes on the new code is evidence.
 
 | Option | Meaning |
 |---|---|
 | `--check CMD` | as in `tdn run`; repeatable |
-| `--expect TEXT` | one line of text that the failing output must contain; if it does, `tdn` goes on without asking |
+| `--expect TEXT` | one line of printable text that the failing output must contain; if it does, `tdn` goes on without asking |
 | `--repro CMD` | a command that already fails because of the bug; the reproduce step is skipped |
 | `--attempts`, `--agent-timeout`, `--check-timeout` | as in `tdn run`; each step below gets `attempts` rounds |
 
@@ -146,8 +146,11 @@ judges two things: that the new commit changed the result, and what the output s
 
 - At least one check that passed before any work must now exit with a code other than 0. A check that already
   failed proves nothing and is ignored in this step.
-- A crash counts, because a crash can be the bug. A timeout does not: a slow machine looks the same. A test for a
-  hang needs its own, shorter limit.
+- A crash counts, because a crash can be the bug. A timeout does not: a slow machine looks the same. A check that
+  passed before and now times out goes back to the agent, also when another check shows the bug. A test for a hang
+  needs its own, shorter limit.
+- The reproduction must change at least one file outside `.tildone/`. Without that, the tree is the old one, and a
+  check that fails now is only unstable.
 - With `--expect`, every check that passed before and fails now must contain the text. It is compared as plain
   text, with case, against all of the output, standard error included. A check that fails without it, such as a
   linter that rejects the new test, goes back to the agent. After the freeze it could not be repaired.
@@ -180,10 +183,11 @@ The receipt says so.
 ### Freeze
 
 The files that the reproduction added, changed or deleted are frozen: those that `git diff <target>...<reproduction>`
-names, outside `.tildone/`. When the fix is judged, each must be the same, byte for byte, as in the reproduction
-commit; a deleted file must still be missing. `tdn` compares the two commits, not the working tree. If a frozen
-file differs, the task is not done. The agent is told which files, which commit to restore them from, and to fix
-the bug elsewhere.
+names when it is confirmed, outside `.tildone/`. The list is saved then: once the target contains the reproduction
+commit, the same command names nothing. When the fix is judged, each must be the same, byte for byte, as in the
+reproduction commit; a deleted file must still be missing. `tdn` compares the two commits, not the working tree. If
+a frozen file differs, the task is not done. The agent is told which files, which commit to restore them from, and
+to fix the bug elsewhere.
 
 `tdn` cannot tell a test from product code. The agent is told to change only tests in the reproduce step, and the
 freeze is enough to enforce what matters: a product file changed there can no longer hold the fix, and damage
@@ -195,7 +199,8 @@ The receipt lists all changed files, so a reviewer can see it.
 
 If the target branch changes a frozen file (`git diff <reproduction>...<target>`), the task stops with exit code 1,
 before the agent gets another round and whether or not the branch was merged. Restoring the file would undo someone
-else's work, and accepting it would break the freeze. The user starts again from the new target.
+else's work, and accepting it would break the freeze. The user starts again from the new target, so the message does
+not offer `tdn resume`.
 
 ### Receipt
 
@@ -214,8 +219,9 @@ any work is left out, on the terminal too: here that is the normal start.
 ### Resuming a fix
 
 `tdn resume` needs no new option. The saved state gets three fields: whether the task is a fix, the expected text,
-and the confirmed reproduction (its commit, the failed checks with outcome and time, and who confirmed it). The
-last one is saved only after confirmation, and it decides where to continue:
+and the confirmed reproduction (its commit, the failed checks with outcome and time, and the frozen files). Who
+confirmed it follows from the expected text. The last field is saved only after confirmation, and it decides where to
+continue:
 
 | Interrupted | What resume does |
 |---|---|
