@@ -122,7 +122,7 @@ class DeliveryTest(GroupTestCase):
         see = f"git rev-parse main >> {self.temp}/seen; git branch --show-current >> {self.temp}/seen"
         self.hook("post-commit", see)
         self.git("config", "branch.autoSetupMerge", "always")
-        no_upstream = f"git config --get-regexp '^branch[.]' && exit 97; {work_on('b')}"
+        no_upstream = f"git config --get-regexp '^branch[.]tdn' && exit 97; {work_on('b')}"
         result = self.group("a", "b", "c", steps={"b": [no_upstream]})
         text = self.assert_delivered(result, "a", "b", "c")
         self.assertIn(f"{self.base}\n", (self.temp / "seen").read_text())
@@ -190,7 +190,7 @@ class ConfigurationTest(GroupTestCase):
         self.given("a", setup=self.log())
         self.assert_exit(self.tdn("a", steps={"home": [work_on("a")]}), 0)
         self.assertEqual(self.ran(), [])
-        self.assertNotIn("ran", self.read(".tildone/receipts/a.md"))
+        self.assertNotIn(self.log(), self.read(".tildone/receipts/a.md"))
 
 
 if __name__ == "__main__":

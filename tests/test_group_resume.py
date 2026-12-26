@@ -158,6 +158,20 @@ class KilledTest(GroupTestCase):
             self.git("worktree", "remove", str(self.tree("a")))
             self.assert_unchanged(self.resume, 2, "tdn/a")
 
+    def test_a_removal_that_was_cut_short_is_finished(self):
+        self.given()
+        self.killed("a", "b", "c", ref=f"refs/heads/{BRANCH}", old=self.base)
+        (self.tree("a") / "README").unlink()
+        self.assert_delivered(self.resume(), "a", "b", "c")
+
+    def test_a_directory_that_is_no_working_tree_any_more_is_named(self):
+        self.given()
+        self.killed("a", "b", "c", ref=f"refs/heads/{BRANCH}", old=self.base)
+        (self.tree("a") / ".git").unlink()
+        self.assert_unchanged(self.resume, 2, f"{self.tree('a')} is no longer a Git worktree")
+        shutil.rmtree(self.tree("a"))
+        self.assert_delivered(self.resume(), "a", "b", "c")
+
     def test_a_group_that_was_delivered_is_only_cleaned_up(self):
         self.given("ab", setup=self.log())
         self.killed("a", "b", ref="refs/heads/main", old=self.base)

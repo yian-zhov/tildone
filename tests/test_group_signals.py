@@ -1,7 +1,9 @@
 """A group that is interrupted, or whose own process is killed, while its tasks run."""
 import os
 import shlex
+import shutil
 import signal
+import time
 import unittest
 
 from tests.groups import BRANCH, GroupTestCase
@@ -98,6 +100,84 @@ class InterruptTest(RunningGroupTestCase):
         self.assertEqual(len(self.calls()), 2)
 
 
+    def test_a_second_ctrl_c_does_not_wait_for_the_tasks(self):
+        self.given("ab")
+        note_the_task = f"ps -o ppid= -p $PPID > {self.temp}/task"
+        process = self.started("a", "b", steps={"a": [f"{note_the_task}; {self.waiting('agent-a')}"]})
+        self.wait_for_files("agent-a")
+        task = int((self.temp / "task").read_text())
+        os.kill(task, signal.SIGSTOP)  # so that the task cannot end
+        self.addCleanup(self.go_on, task)
+        process.send_signal(signal.SIGINT)
+        self.wait_for(lambda: "Stopping the tasks" in (self.temp / "output").read_text(), "tdn to stop the tasks")
+        self.assertIsNone(process.poll())
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(timeout=30), 130)
+        self.assert_unchanged(self.resume, 2, "still working in this directory")
+        self.go_on(task)
+        self.wait_until_free()
+        self.assert_nothing_runs("agent-a")
+
+    def go_on(self, pid):
+        try:
+            os.kill(pid, signal.SIGCONT)
+        except ProcessLookupError:
+            pass
+
+
+class HalfDoneTest(RunningGroupTestCase):
+    """A signal does not cut short what Git does to a working tree."""
+
+    def interrupt_at(self, *args):
+        """Send Ctrl-C when Git has reached the place where a hook waits, and then let Git go on."""
+        process = self.started(*args)
+        self.wait_for_files("reached")
+        os.killpg(process.pid, signal.SIGINT)
+        time.sleep(0.5)  # longer than Python waits for a command that it is about to kill
+        (self.temp / "go").touch()
+        return self.ended(process)
+
+    def waits_at(self, condition):
+        return f"{condition} || exit 0; {self.touch('reached')}; {self.until_file('go')}"
+
+    def test_a_new_working_tree(self):
+        # Git runs this filter while it fills a new working tree.
+        self.write(".gitattributes", "slow.txt filter=slow\n")
+        self.write("slow.txt", "slow\n")
+        self.git("add", ".")
+        self.given("ab")
+        wait = f"{self.touch('reached')}; {self.until_file('go')}"
+        self.git("config", "filter.slow.smudge", f"if test -d {self.tree('b')}; then {wait}; fi; cat")
+        result = self.interrupt_at("a", "b")
+        self.assert_group_stopped(result, 130, "a", "b")
+        self.assertNotIn("locked", self.git("worktree", "list", "--porcelain"))
+        self.assertEqual(self.in_tree(self.tree("b"), "status", "--porcelain"), "")
+        self.assert_delivered(self.resume(), "a", "b")
+
+    def test_the_removal_of_a_working_tree(self):
+        self.given("ab")
+        git = self.bin / "git"
+        git.write_text(
+            f'#!/bin/sh\ncase "$*" in *"worktree remove"*) {self.touch("reached")}; {self.until_file("go")};; esac\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        )
+        git.chmod(0o755)
+        self.assert_group_stopped(self.interrupt_at("a", "b"), 130, "a", "b")
+        self.assertEqual(self.trees(), [])
+        git.unlink()
+        self.assert_delivered(self.resume(), "a", "b")
+
+    def test_the_delivery(self):
+        self.given("ab")
+        self.hook("reference-transaction", self.waits_at('test "$1" = prepared && grep -q " refs/heads/main$"'))
+        result = self.interrupt_at("a", "b")
+        self.assert_exit(result, 130)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.on_branch("main", "b"), "done")
+        self.assertEqual(self.read("b.txt"), "b\n")
+        self.assert_delivered(self.resume(), "a", "b")
+
+
 class KilledGroupTest(RunningGroupTestCase):
     """Only tdn itself is gone. The tasks go on to their end, and nothing else begins."""
 
@@ -139,7 +219,7 @@ class KilledGroupTest(RunningGroupTestCase):
         kill_task = "kill -9 $(ps -o ppid= -p $PPID)"
         result = self.group("a", "b", steps={"a": [f"{kill_task}; {self.until_file('go')}; {self.touch('ended')}"]})
         self.assert_group_stopped(result, 1, "", "a, b")
-        self.assert_unchanged(self.resume, 2, "the first task that was not finished is a")
+        self.assert_unchanged(self.resume, 2, "the group stopped at a")
         self.touch_file("go")
         self.wait_for_files("ended")
 
