@@ -1,14 +1,16 @@
 """The Git commands tdn needs. They run in the current directory."""
 import subprocess
 
+from tildone import process
+
 
 class GitError(Exception):
     pass
 
 
-def call(args, accepted):
+def call(args, accepted, apart=False):
     command = ["git", "-c", "core.quotePath=false", *args]
-    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, start_new_session=apart)
     if result.returncode not in accepted:
         output = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
         raise GitError(f"git {args[0]} failed: {output}")
@@ -17,6 +19,12 @@ def call(args, accepted):
 
 def run(*args):
     return call(args, (0,)).stdout.decode("utf-8", "replace").rstrip("\n")
+
+
+def run_whole(*args):
+    """As `run`, but neither a signal to tdn nor one from the terminal cuts it short in the middle of the files."""
+    with process.undisturbed():
+        call(args, (0,), apart=True)
 
 
 def ok(*args):

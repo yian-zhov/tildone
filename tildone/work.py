@@ -45,6 +45,7 @@ def merge_group(task):
     output = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
     if not git.ok("rev-parse", "--quiet", "--verify", "MERGE_HEAD"):
         raise git.GitError(f"git merge failed: {output}")
+    print("  The merge has conflicts, which go to the agent.")
     return [
         f"The branch was merged with {task.target}, which has the work of other tasks, and the merge has conflicts. "
         f"Resolve them so that both sides keep their purpose, then use `git add` and `git commit`:\n{output}"

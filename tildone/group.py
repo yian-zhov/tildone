@@ -136,7 +136,7 @@ def carry_tasks(todo, options, jobs, lock):
                 failed += attempt(name, 1, lambda: add(todo, name) or start(todo, name, options, tasks))
     if failed:
         name, code = failed[0]
-        raise (CannotStart if code == 2 else NotDone)(f"the first task that was not finished is {name}; see above")
+        raise (CannotStart if code == 2 else NotDone)(f"the group stopped at {name}; see above")
 
 
 def attempt(name, code, step):

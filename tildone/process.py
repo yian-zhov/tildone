@@ -1,10 +1,14 @@
 """Run one command in its own process group, with a time limit."""
+import contextlib
 import os
 import signal
 import subprocess
 import tempfile
 import time
 from dataclasses import dataclass
+
+
+STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,23 @@ def kill_group(group, number=signal.SIGKILL):
     except (ProcessLookupError, PermissionError):
         # Nothing is left to kill. macOS reports a group of only zombies as a permission error.
         pass
+
+
+@contextlib.contextmanager
+def undisturbed():
+    """Let a signal wait for the end of the block, so that it leaves nothing half done."""
+    came = []
+    before = {number: signal.getsignal(number) for number in STOP}
+    before = {number: handler for number, handler in before.items() if handler is not signal.SIG_IGN}
+    for number in before:
+        signal.signal(number, lambda number, frame: came.append(number))
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        if came:
+            signal.raise_signal(came[0])
 
 
 def read(handle):

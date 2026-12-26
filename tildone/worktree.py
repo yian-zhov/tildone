@@ -32,16 +32,19 @@ def inside(path):
 
 
 def add(*options):
-    git.run("worktree", "add", "--quiet", *options)
+    git.run_whole("worktree", "add", "--quiet", *options)
 
 
 def remove(path, branch, *options):
     """Delete a working tree, but not one with work that is not on `branch`."""
+    if not (path / ".git").exists():
+        raise CannotStart(f"{path} is no longer a Git worktree; delete it, and then use `git worktree prune`")
     with inside(path):
         added = git.ok("merge-base", "--is-ancestor", "HEAD", f"refs/heads/{branch}")
-        if not added or git.tracked(git.status()):
+        changed = [entry for entry in git.tracked(git.status()) if entry[:2] != " D"]
+        if changed or not added:  # a file that is only missing is no work: an earlier removal may have been cut short
             raise CannotStart(f"{path} has work that is not on {branch}, so tdn does not delete it")
-    git.run("worktree", "remove", *options, str(path))
+    git.run_whole("worktree", "remove", *options, str(path))
 
 
 def how_to_drop(todo):

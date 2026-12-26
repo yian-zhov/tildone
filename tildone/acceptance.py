@@ -137,7 +137,7 @@ def move_target(todo):
         return
     check_target(todo)
     try:
-        git.run("merge", "--quiet", "--ff-only", group)
+        git.run_whole("merge", "--quiet", "--ff-only", group)
     except git.GitError as error:
         raise NotDone(f"The group is accepted, but {todo.target} was not changed: {error}") from error
 

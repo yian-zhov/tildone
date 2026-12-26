@@ -6,9 +6,7 @@ import signal
 import subprocess
 import sys
 
-from tildone.process import kill_group
-
-STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+from tildone.process import STOP, kill_group, undisturbed
 
 
 class Children:
@@ -18,23 +16,16 @@ class Children:
         self.keep = keep  # file descriptors that every process inherits
         self.processes = {}
         self.outputs = selectors.DefaultSelector()
-        self.starting = False
         self.interrupted = False
 
     def start(self, name, command, directory):
-        self.starting = True
-        try:
+        with undisturbed():  # a signal must not come between the start of a process and the note of it here
             process = subprocess.Popen(
                 command, cwd=directory, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 start_new_session=True, pass_fds=self.keep,
             )
             self.processes[name] = process
             self.outputs.register(process.stdout, selectors.EVENT_READ, (name, b""))
-        finally:
-            self.starting = False
-        if self.interrupted:
-            self.stop()
-            raise KeyboardInterrupt
 
     def wait(self):
         """Print what the processes say until one of them has ended. Return its name and its exit code."""
@@ -55,10 +46,8 @@ class Children:
         """Stop the tasks at the first signal, whatever tdn does at that moment. After it, only Ctrl-C counts."""
         if self.interrupted and number != signal.SIGINT:
             return
-        first, self.interrupted = not self.interrupted, True
-        if self.starting:
-            return
-        if first:
+        if not self.interrupted:
+            self.interrupted = True
             self.stop()
         raise KeyboardInterrupt
 
@@ -86,6 +75,8 @@ def running(lock):
     finally:
         if not children.interrupted:
             children.stop()
+        elif children.processes:
+            print("Stopping the tasks. Another Ctrl-C does not wait for them.")
         while children.processes:
             children.wait()
         if not children.interrupted:
