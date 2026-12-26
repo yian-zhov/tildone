@@ -79,9 +79,9 @@ def run(command, cwd, timeout=JUDGE_TIMEOUT):
         return code, output.read().decode("utf-8", "replace")
 
 
-def kill_group(group):
+def kill_group(group, number=signal.SIGKILL):
     try:
-        os.killpg(group, signal.SIGKILL)
+        os.killpg(group, number)
     except (ProcessLookupError, PermissionError):
         pass  # nothing is left; macOS reports a group of only zombies as a permission error
 
