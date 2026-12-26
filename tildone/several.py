@@ -80,7 +80,7 @@ def go_on(todo, options, lock):
     """Start each card that is not done, from the target branch, which is checked out."""
     for number, name in enumerate(todo.cards):
         with watched(todo, name, todo.cards[number + 1:]):
-            if not is_done(name, todo.target):
+            if status(name, todo.target) != "done":
                 todo = start(todo, name, options, lock)
     state.delete_list()
     print(f"All {len(todo.cards)} tasks are done: {', '.join(todo.cards)}.")
@@ -100,7 +100,9 @@ def start(todo, name, options, lock):
 
 def deliver(todo, task):
     """Clean up after a delivered card, and return the list with the untracked files that its checks left."""
-    todo = state.save_list(replace(todo, known=task.known - git.tracked(task.known)))
+    untracked = task.known - git.tracked(task.known)
+    left = frozenset(entry for entry in untracked if not entry[3:].startswith(".tildone/"))
+    todo = state.save_list(replace(todo, known=left))
     close.clean_up(task)
     return todo
 
@@ -111,51 +113,57 @@ def watched(todo, name, coming):
 
     It also stops if a card in `coming` changed, because Git shows that only for a committed card.
     """
-    before = {path: config.read(path) for path in map(card.path, coming)}
+    before = {each: config.read(card.path(each)) for each in coming}
     try:
         yield
     except (Exception, KeyboardInterrupt):
-        report(todo, name)
-        print(changes(name, before), end="")
+        changed = differing(before)
+        report(todo, name, changed)
+        if changed:
+            print(warning(name, changed))
         raise
-    changed = changes(name, before)
+    changed = differing(before)
     if changed:
-        report(todo, name)
-        raise CannotStart(changed.rstrip("\n"))
+        report(todo, name, changed)
+        raise CannotStart(warning(name, changed))
 
 
-def changes(name, before):
-    paths = [f"  {path}\n" for path, content in before.items() if config.read(path) != content]
-    if not paths:
-        return ""
+def differing(before):
+    return [name for name, content in before.items() if config.read(card.path(name)) != content]
+
+
+def warning(name, changed):
+    paths = "\n".join(f"  {card.path(each)}" for each in changed)
     return (
-        f"These cards were changed while tdn worked on {name}:\n{''.join(paths)}"
-        "Read them before you go on: tdn did not undo the change, and it uses the cards as they are.\n"
+        f"These cards were changed while tdn worked on {name}:\n{paths}\n"
+        "Read them before you go on: tdn did not undo the change, and it uses the cards as they are."
     )
 
 
-def report(todo, name):
-    done = [each for each in todo.cards if is_done(each, todo.target)]
+def report(todo, name, changed):
+    """Say which cards are done. A card that just changed is not one of them, whatever it says."""
+    done = [each for each in todo.cards if each not in changed and status(each, todo.target) == "done"]
     left = [each for each in todo.cards if each not in done and each != name]
     where = "after" if name in done else "at"
     print(f"\nStopped {where} {name}. Done: {', '.join(done) or 'none'}. Left: {', '.join(left) or 'none'}.")
     if not state.list_path().exists():
         print("No list is saved; to try again, give the same command.")
-    elif name in done or not branch_exists(name):  # otherwise the message about the task says it
+    elif not (branch_exists(name) and status(name, f"tdn/{name}") == "active"):
+        # Once the work on a card has begun, the message about that task says how to continue.
         print(f"To continue: tdn resume {name}")
 
 
-def is_done(name, target):
-    """Judge a card as it is in the working tree or, while another branch is checked out, on the target."""
+def status(name, branch):
+    """What a card says on a branch. A card that the branch does not have is private or new."""
     try:
-        found = None if git.head()[0] == target else card_on(target, name)
-        return (found or card.load(name)).status == "done"
+        found = None if git.head()[0] == branch else card_on(branch, name)
+        return (found or card.load(name)).status
     except card.CardError:
-        return False  # it is judged again, and named, when it is its turn
+        return None  # the card is read again when it is its turn, and the error is shown then
 
 
 def card_on(branch, card_id):
-    """The card as a branch has it, or None. A private card is on no branch."""
+    """The committed card on a branch, or None."""
     revision, source = f"refs/heads/{branch}", card.path(card_id)
     if not git.run("ls-tree", "--name-only", revision, "--", str(source)):
         return None

@@ -91,7 +91,7 @@ def existing_card(request, checks, repro):
     refuse_branch(request)
     if not card.path(request).exists():
         raise CannotStart(
-            f"there is no card {card.path(request)}; describe a new request in more than one word"
+            f"there is no card {card.path(request)}; describe a new request in more than one word, in quotes"
         )
     if checks:
         raise CannotStart(f"{card.path(request)} already lists its checks; drop --check")
