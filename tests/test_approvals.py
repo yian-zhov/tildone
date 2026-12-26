@@ -2,7 +2,9 @@ import json
 import shlex
 import unittest
 
+from tests.github import CARD_BRANCH, PullRequestTestCase
 from tests.support import CHECK, KILL_TDN, WORK, ListTestCase, RunTestCase, work_on
+from tests.test_pull_request import BUG_CHECK, FIX_STEPS
 
 PUSH = "git push origin HEAD:docs"
 OTHER = "git push origin HEAD:other"
@@ -212,6 +214,83 @@ class ListApprovalTest(RemoteTestCase, ListTestCase):
         self.assert_exit(self.resume("--allow", OTHER, steps=[f"{work_on('a')}; {change}", bash(PUSH)]), 1)
         self.assertEqual(self.denials(), [True])
         self.assertIn(f"Bash({OTHER})", self.settings(2)["permissions"]["allow"])
+
+
+class PullRequestApprovalTest(PullRequestTestCase):
+    """tdn pushes the work itself. Only what the agent sends out needs an approval."""
+
+    def outward(self, pull):
+        """Everything that GitHub gets with the pull request."""
+        return json.dumps([pull, self.on_remote("log", "-p", "--format=%B", f"main..{pull['headRefName']}")])
+
+    def receipt(self, pull):
+        return self.on_remote("show", f"{pull['headRefName']}:.tildone/receipts/add-out.md")
+
+    def assert_no_new_session(self):
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_tdn_needs_no_approval_for_its_own_push(self):
+        pull = self.assert_delivered(self.deliver(steps=[f"{WORK}; {bash(PUSH)}"]))
+        (_, reason), = self.bash_calls()
+        self.assertIn("unapproved-outbound", reason)
+        self.assertEqual(sorted(self.remote_refs()), ["main", CARD_BRANCH])
+        self.assertNotIn(PUSH, self.outward(pull))
+
+    def test_a_committed_card_shows_its_approvals(self):
+        fix = ("Add out", "--check", BUG_CHECK, "--expect", "BUG", "--pr", "--allow", PUSH)
+        result = self.tdn(*fix, steps=[FIX_STEPS[0], f"{FIX_STEPS[1]}; {bash(PUSH)}"], verb="fix")
+        pull = self.assert_delivered(result)
+        self.assertEqual(sorted(self.remote_refs()), ["docs", "main", CARD_BRANCH])
+        self.assertIn(f"- Approved: {PUSH} (command line)\n", pull["body"])
+        self.assertIn(f"- Approved: {PUSH} (command line)\n", self.receipt(pull))
+
+    def test_a_private_card_keeps_its_approvals_private(self):
+        self.make_private()
+        self.configure({"allow": [OTHER]})
+        pull = self.assert_delivered(self.deliver("--allow", PUSH))
+        for private in ("Approved", PUSH, OTHER):
+            self.assertNotIn(private, self.outward(pull))
+        receipt = self.read(".tildone/receipts/add-out.md")
+        self.assertIn(f"- Approved: {OTHER} (user file)\n- Approved: {PUSH} (command line)\n", receipt)
+        self.assertIn("an approved command", self.calls()[0]["prompt"])
+
+    def test_an_approval_changes_nothing_when_only_the_delivery_is_left(self):
+        self.plan(create="refuse")
+        self.assert_waiting(self.deliver(), "fake gh: refused")
+        closed = self.git("rev-parse", CARD_BRANCH)
+        self.plan()
+        result = self.resume("--allow", PUSH)
+        pull = self.assert_delivered(result)
+        self.assert_no_new_session()
+        self.assertEqual(pull["headRefOid"], closed)
+        self.assertNotIn("Approved", result.stdout + self.receipt(pull))
+
+    def test_a_delivery_does_not_depend_on_the_user_file(self):
+        self.plan(create="refuse")
+        self.assert_waiting(self.deliver(), "fake gh: refused")
+        self.plan()
+        self.configure({"allow": "x"})
+        self.assert_delivered(self.resume())
+
+    def test_an_approval_that_cannot_be_used_stops_a_delivery_too(self):
+        self.plan(create="refuse")
+        self.assert_waiting(self.deliver(), "fake gh: refused")
+        self.plan()
+        result = self.resume("--allow", "git push *")
+        self.assert_exit(result, 2)
+        self.assertIn("tdn: --allow: ", result.stderr)
+        self.assertEqual(self.pulls(), [])
+
+    def test_work_that_the_user_finished_lists_the_approval(self):
+        self.assert_open(self.deliver("--attempts", "1", steps=["true"]))
+        self.write("out.txt", "mine\n")
+        self.git("add", "out.txt")
+        self.git("commit", "-qm", "feat: add out")
+        result = self.resume("--allow", PUSH)
+        pull = self.assert_delivered(result)
+        self.assert_no_new_session()
+        self.assertIn(f"  {PUSH} (command line)\n", result.stdout)
+        self.assertIn(f"- Approved: {PUSH} (command line)\n", self.receipt(pull))
 
 
 if __name__ == "__main__":
