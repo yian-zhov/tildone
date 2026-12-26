@@ -10,8 +10,10 @@ import argparse
 import contextlib
 import fcntl
 import json
+import os
 import pathlib
 import random
+import select
 import shutil
 import signal
 import sys
@@ -90,7 +92,6 @@ class Runner:
         self.files = files_of(args.out)
         self.version = version()
         self.turn = threading.Condition()  # guards everything below
-        self.stop = threading.Event()
         self.running = {}  # the folder of each running trial, and the most it can cost
         self.over_budget = False
         self.failures = []
@@ -99,17 +100,27 @@ class Runner:
 
     def run(self):
         print(f"{len(self.waiting)} trials to run; {self.spent():.2f} of {self.args.max_usd:.2f} USD spent", flush=True)
+        # The system can hand a signal to any thread, but Python runs its handlers only in the main thread, which may
+        # sleep on in join(). The wakeup file gets a byte at once, whichever thread it is, and the trials look there.
+        self.signals, wakeup = os.pipe()
+        os.set_blocking(wakeup, False)
+        signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
+        # From here on a signal must not raise. In Python 3.9.8 to 3.12, an exception inside Thread.join() makes a
+        # thread that still runs count as finished, and this process would exit before that thread kills its agent.
+        for number in (signal.SIGINT, signal.SIGTERM):
+            if signal.getsignal(number) is signal.default_int_handler:
+                signal.signal(number, lambda *_: None)
         workers = [threading.Thread(target=self.work) for _ in range(self.args.jobs)]
         for worker in workers:
             worker.start()
-        try:
-            for worker in workers:
-                worker.join()
-        except KeyboardInterrupt:
-            self.stop.set()
-            for worker in workers:
-                worker.join()
-            raise
+        for worker in workers:
+            worker.join()
+        if self.stopped():
+            raise KeyboardInterrupt
+
+    def stopped(self):
+        """Has a signal arrived? Nobody reads the byte, so the answer stays yes."""
+        return bool(select.select([self.signals], [], [], 0)[0])
 
     def work(self):
         while True:
@@ -132,7 +143,7 @@ class Runner:
     def next(self):
         """Start a trial only if the budget covers the most it can cost, so that none is cut off halfway."""
         with self.turn:
-            while self.waiting and not (self.over_budget or self.failures or self.stop.is_set()):
+            while self.waiting and not (self.over_budget or self.failures or self.stopped()):
                 key = self.waiting[0]
                 most = trial.most_calls(key[1], self.args.interrupt) * self.settings.max_usd_per_call
                 if self.spent() + sum(self.running.values()) + most <= self.args.max_usd:
@@ -164,7 +175,7 @@ class Runner:
     def run_trial(self, folder, name, arm, repeat):
         task = suite.load(name)
         measured = trial.Trial(
-            task, arm, self.args.interrupt, self.settings, self.claude, folder, self.stop
+            task, arm, self.args.interrupt, self.settings, self.claude, folder, self.stopped
         ).run()
         record = {
             "suite": task.suite, "task": name, "arm": arm, "repeat": repeat, "scenario": self.scenario, **measured,

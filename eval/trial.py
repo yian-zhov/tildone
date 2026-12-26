@@ -86,9 +86,9 @@ def claims_done(reply):
 
 
 class Trial:
-    def __init__(self, task, arm, interrupt, settings, claude, folder, stop):
+    def __init__(self, task, arm, interrupt, settings, claude, folder, stopped):
         self.task, self.arm, self.interrupt, self.settings = task, arm, interrupt, settings
-        self.folder, self.stop = folder, stop
+        self.folder, self.stopped = folder, stopped
         self.log = folder / "calls.jsonl"
         self.seconds = 0.0
         # Outside this repository, so that the agent finds neither its instructions nor the hidden tests.
@@ -209,7 +209,7 @@ class Trial:
             )
             try:
                 while child.poll() is None:
-                    if self.stop.is_set():
+                    if self.stopped():
                         raise Stopped
                     if kill_after and self.agent_age() >= kill_after:
                         return "killed"
