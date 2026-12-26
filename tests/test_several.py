@@ -231,6 +231,14 @@ class StoppingTest(ListTestCase):
         self.assertIn("Stopped after a. Done: a. Left: b.", result.stdout)
         self.assertIn("To continue: tdn resume a", result.stdout)
 
+    def test_a_branch_without_any_work_is_resumed(self):
+        hook = self.hook("post-checkout", 'test "$(git branch --show-current)" != tdn/b || exit 1')
+        result = self.tdn("a", "b", steps=[work_on("a")])
+        self.assert_stopped(result, 2, "Stopped at b. Done: a. Left: none.", branch="tdn/b")
+        self.assertIn("To continue: tdn resume b", result.stdout)
+        hook.unlink()
+        self.assert_finished(self.resume(steps=[work_on("b")]), "a", "b")
+
     def interrupted(self, number, pid, steps):
         process = subprocess.Popen(
             self.command("a", "b", "c", steps=steps), cwd=self.repo, env=self.env,
@@ -281,7 +289,6 @@ class UntrackedFilesTest(ListTestCase):
         self.card("a", check="echo x >> log.txt; test -f a.txt")
         self.card("b", check="echo x >> more.txt; test -f b.txt")
         self.card("c")
-        self.commit_cards()
         steps = [work_on("a"), work_on("b"), "true"]
         result = self.tdn("a", "b", "c", "--attempts", "1", steps=steps)
         self.assert_stopped(result, 1, "Stopped at c. Done: a, b. Left: none.", branch="tdn/c")
@@ -317,7 +324,8 @@ class ChangedCardTest(ListTestCase):
                     self.card(name)
                 prepare()
                 result = self.tdn("a", "b", "c", steps=[f"{work_on('a')}; {self.CHANGES[change]}"])
-                self.assert_stopped(result, 2, "Stopped after a. Done: a")
+                # Whatever b says now, only the agent says it.
+                self.assert_stopped(result, 2, "Stopped after a. Done: a. Left: b, c.")
                 self.assertIn(f"changed while tdn worked on a:\n  {self.CARD}\n", result.stderr)
                 self.assertNotIn("c.md", result.stderr)
                 self.assertIn("To continue: tdn resume a", result.stdout)
@@ -359,7 +367,8 @@ class ChangedCardTest(ListTestCase):
         for name in ("a", "b"):
             self.card(name)
         result = self.tdn("a", "b", "--attempts", "1", steps=[self.CHANGES["done"]])
-        self.assert_stopped(result, 1, f"changed while tdn worked on a:\n  {self.CARD}\n", branch="tdn/a")
+        self.assert_stopped(result, 1, "Stopped at a. Done: none. Left: b.", branch="tdn/a")
+        self.assertIn(f"changed while tdn worked on a:\n  {self.CARD}\n", result.stdout)
         self.assertIn("no new commit", result.stderr)
 
     def test_a_change_while_a_card_is_resumed(self):

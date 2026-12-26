@@ -162,6 +162,14 @@ class BetweenCardsTest(ResumeListTestCase):
         ]), "a", "b", "c")
         self.assertIn("    test -f new.txt\n", self.read(".tildone/receipts/b.md"))
 
+    def test_a_card_that_can_no_longer_run_is_named(self):
+        self.stop_between()
+        self.card("b", status="blocked")
+        self.assert_unchanged(self.resume, 2, "b: status is blocked")
+        self.card("b")
+        self.git("branch", "tdn/b")
+        self.assert_unchanged(self.resume, 2, "branch tdn/b already exists")
+
     def test_a_card_that_cannot_be_read_stops_the_list_at_its_turn(self):
         self.stop_between()
         source = self.repo / ".tildone/tasks/c.md"
