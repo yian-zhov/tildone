@@ -107,7 +107,7 @@ class Runner:
         signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
         # From here on a signal must not raise. In Python 3.9.8 to 3.12, an exception inside Thread.join() makes a
         # thread that still runs count as finished, and this process would exit before that thread kills its agent.
-        for number in (signal.SIGINT, signal.SIGTERM):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             if signal.getsignal(number) is signal.default_int_handler:
                 signal.signal(number, lambda *_: None)
         workers = [threading.Thread(target=self.work) for _ in range(self.args.jobs)]
@@ -245,6 +245,9 @@ def main():
     args.out = args.out.resolve()
     settings = trial.Settings(args.model, args.max_usd_per_call, args.agent_timeout, args.check_timeout)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # The agents have their own sessions, so a closed terminal must stop them here. Under nohup it is ignored.
+    if signal.getsignal(signal.SIGHUP) == signal.SIG_DFL:
+        signal.signal(signal.SIGHUP, signal.default_int_handler)
     with results_file(args.out, settings):
         runner = Runner(args, settings, claude)
         runner.run()
