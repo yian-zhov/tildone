@@ -12,15 +12,20 @@ def resume(card_id, options):
     with state.lock() as lock:
         todo = state.load_list()
         task = find(card_id, todo)
-        approval.show(config.load(options, None).approved)  # a project file cannot approve anything
         if task is None:
+            show_approved(options)
             resume_list(todo, card_id, options, lock)
             return
         task = current(task)
-        if not is_closed(task):
+        if not is_closed(task):  # otherwise no agent starts, so an approval has no use
+            show_approved(options)
             switch_to(task)
             task = carry_on(task, options, lock)
         close.clean_up(task)
+
+
+def show_approved(options):
+    approval.show(config.load(options, None).approved)  # a project file cannot approve anything
 
 
 def resume_list(todo, first, options, lock):

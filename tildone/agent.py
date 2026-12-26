@@ -92,8 +92,8 @@ other files:
 {files}
 """
 PUBLISHED = """
-The commits will be published, but this task is private. Do not quote it, its checks or the name of the current
-branch in a file or a commit message.
+The commits will be published, but this task is private. Do not quote it, its checks, an approved command or the
+name of the current branch in a file or a commit message.
 """
 CONTINUE = """
 An earlier run of this task was interrupted, so the branch may already hold part of the work. Look at
