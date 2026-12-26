@@ -1,7 +1,7 @@
 # TilDone design
 
-Status: the first version's scope is decided. [`tdn fix`](#fix) and [several tasks](#several-tasks) in one run are added
-to it. Delivery as a [pull request](#pull-requests), [task groups](#task-groups) and the rule for
+Status: the first version's scope is decided. [`tdn fix`](#fix), [several tasks](#several-tasks) in one run and delivery
+as a [pull request](#pull-requests) are added to it. [Task groups](#task-groups) and the rule for
 [unapproved outbound commands](#unapproved-outbound-commands) are designed, but not built yet. The README says which
 parts work today.
 
@@ -27,7 +27,7 @@ Prompts help, but a prompt is advice. Where a machine can judge a rule, the rule
 ## Non-goals for the first version
 
 - Running agents across several machines.
-- Pull request stacks, review bots and merge queues. One task as one [pull request](#pull-requests) is planned.
+- Pull request stacks, review bots and merge queues. One task can be one [pull request](#pull-requests).
 - Requiring tasks to be grouped.
 - Running tasks in parallel. [Several tasks](#several-tasks) run one after another; only a planned pack,
   [task groups](#task-groups), can run them side by side.
@@ -91,8 +91,7 @@ agent does the work, but its own word is never the evidence.
    attempts.
 5. **Close:** write the receipt and mark the card `done`. A failed or skipped check keeps it open.
 
-The first version delivers directly to the branch the user chose. Delivery as a [pull request](#pull-requests) is
-planned as an option of the same commands.
+The work goes directly to the branch the user chose. With `--pr`, it goes to a [pull request](#pull-requests) instead.
 
 ## Resume
 
@@ -396,8 +395,6 @@ when it switches branches. Cards that are not committed work too. Each one enter
 
 ## Pull requests
 
-**Planned: nothing in this section works yet.**
-
 `tdn run --pr` and `tdn fix --pr` deliver the verified work as a pull request on GitHub and leave the target branch
 alone. The task is finished when the pull request is open, and the command exits with 0. `tdn` does not wait for CI, a
 review or the merge, because they can take days and other people decide them.
@@ -407,20 +404,21 @@ push. `--pr` exists only on the command line: pushing publishes work, and a proj
 not turn that on.
 
 `--pr` takes one task. With several cards `tdn run` exits with 2, because each card builds on the ones before it, and
-their work would not be in the target branch yet. The message points to [task groups](#task-groups), which deliver
-several cards as one pull request.
+their work would not be in the target branch yet. [Task groups](#task-groups) are planned to deliver several cards as
+one pull request. The message will point to them once they work.
 
 ### Before the work
 
 A run that cannot deliver should not cost an agent session. If one of these conditions fails, `tdn` exits with 2 and
 has created nothing:
 
-1. The target branch has an upstream branch in a GitHub repository. The task branch is pushed to that repository, and
-   the pull request asks to merge into that upstream branch.
+1. The target branch has an upstream branch in a repository on github.com, and its remote also pushes there. The task
+   branch is pushed to that repository, and the pull request asks to merge into that upstream branch.
 2. `gh` is installed and can list the pull requests of that repository. This also shows that the user is logged in.
 3. After a fetch, the target branch is at the same commit as its upstream. If it is behind, the work would start from
    old code. If it is ahead, the pull request would hold commits that are not part of the task.
-4. The remote has no branch with the name of the task branch, and it accepts a push as a dry run.
+4. The remote has no branch with the name of the task branch, also as far as Git here knows, and it accepts a push as a
+   dry run. Git runs the project's own `pre-push` hook in a dry run too, so a hook that refuses the name shows up now.
 
 `tdn` then prints the repository, the branch names and what will be visible there. It does not ask, because `--pr` is
 the user's decision.
@@ -455,8 +453,8 @@ It then switches to the target branch, deletes the local task branch and prints 
 - **The remote branch is never overwritten.** `tdn` does not force a push.
 
 This step takes a verified commit, the place to deliver it, a title and a text, and knows nothing about cards. It
-makes sure that the remote branch is at that commit and has exactly one pull request. [Task groups](#task-groups) use
-the same step.
+makes sure that the remote branch is at that commit and has exactly one pull request. [Task groups](#task-groups) are
+planned to use the same step.
 
 ### Until the merge
 
@@ -490,14 +488,18 @@ says how far it came. `tdn` looks first for a pull request whose last commit is 
 | that pull request, open or merged | only cleans up |
 | that pull request, closed without a merge | stops with 1; the user reopens it and resumes, or deletes the task branch to give up the work |
 | no such pull request; the remote branch is at the commit | opens the pull request |
-| no such pull request and no remote branch | pushes the branch and opens the pull request; stops with 1 if `tdn` had already pushed it, because someone deleted it |
+| no such pull request and no remote branch | pushes the branch and opens the pull request; stops with 1 if Git here still has the remote-tracking branch of an earlier push, because someone deleted the branch there |
 | no such pull request; the remote branch is at another commit | stops with 1 and changes nothing |
 
 So a second pull request is never opened. An earlier one from a branch with the same name ends at another commit and
 is not mistaken for this one.
 
 A hook or GitHub can refuse a push because of what is in the work. The user must then change it. The message says how
-to remove the commit that closed the task; after that, `tdn resume` judges the branch like any interrupted task.
+to remove the commit that closed the task; after that, `tdn resume` judges the branch like any interrupted task. A
+commit to deliver counts only while it is the last one on the task branch.
+
+Git keeps a remote-tracking branch only if the remote's fetch setting covers it. A clone of a single branch has none for
+a task branch, so there `tdn` cannot see that a card is in a pull request, or that a pushed branch was deleted.
 
 ### Not included
 

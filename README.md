@@ -3,7 +3,8 @@
 **Coding agents that work til it's done, and prove it.**
 
 > Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks,
-> also when `tdn run` gets several cards. [docs/design.md](docs/design.md) describes the whole first version.
+> also when `tdn run` gets several cards. [Pull requests](#open-a-pull-request) pass the tests, but were not tried on
+> the real GitHub yet. [docs/design.md](docs/design.md) describes the whole first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
 "started" and "done": it runs the checks itself, keeps a record of the result, and continues work that was
@@ -141,6 +142,37 @@ rm "$(git rev-parse --absolute-git-dir)/tildone/list"
 ```
 
 A new list cannot start before the earlier one is finished or dropped. `tdn run` and `tdn fix` with one task can.
+
+## Open a pull request
+
+```bash
+tdn run "Add CSV export" --check "python3 -m unittest discover -s tests" --pr
+```
+
+With `--pr`, `tdn run` and `tdn fix` leave your branch as it is. When every check has passed, `tdn` pushes the task
+branch to GitHub, opens a pull request, deletes the local task branch and prints the address. It does not wait for CI,
+a review or the merge.
+
+**Not tried on the real GitHub yet.** The tests use a local repository and a stand-in for `gh`, so read what the first
+pull request holds.
+
+It needs GitHub's command [`gh`](https://cli.github.com), logged in, and a branch that follows a branch on github.com
+and is at the same commit. `tdn` checks this, and that the push would be accepted, before it starts the agent. It takes
+one task, not a list. There is no key for it in the configuration files.
+
+**What others can see.** The pull request holds the commits, the card and the receipt. For a private card it holds
+only the commits: the branch on GitHub gets a random name, the title is the subject of a commit, and the text lists the
+subjects and says how many checks passed. `tdn` stops before the push if a commit message contains the name of the
+local task branch, as the message of a merge does. It cannot judge what else the agent wrote into its commits.
+
+**If the push or the pull request fails,** `tdn` exits with 1. `tdn resume` looks at GitHub and continues from there. It
+never overwrites the remote branch and never opens a second pull request for the same work.
+
+**Until the merge,** a committed card is `done` only in the pull request. It cannot run again while your repository
+knows its branch on GitHub, and cards that depend on it wait until you have pulled the merge. A private card is `done`
+at once; before a card that depends on it starts, `tdn` asks GitHub whether the pull request is merged. To start a task
+again after its pull request was closed, delete the branch on GitHub and run `git fetch --prune`. Set a private card
+back to `open` instead.
 
 ## Fix a bug
 
