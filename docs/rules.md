@@ -12,9 +12,11 @@ To turn a rule off, set it to `false` in your configuration, for example
 `{"rules": {"unbounded-wait": false}}`. The README describes the
 [configuration files](../README.md#configuration) and how to change a rule's message or add a rule.
 
-The tests run the hook exactly as it is passed to the agent. It has been tried once with the real Claude Code,
-version 2.1.358: `unbounded-wait` and one added rule each blocked the command they were meant to block.
-`unapproved-outbound` came later and has not been tried with it yet.
+The tests run the hook exactly as it is passed to the agent. It has also been tried with the real Claude Code, version
+2.1.358. `unbounded-wait` and one added rule each blocked the command they were meant to block, once. For
+`unapproved-outbound`, three cases were tried once each, with a remote on the same computer: a push without an approval
+was blocked, the same push ran with `--allow`, and an approved push was blocked after an earlier call had changed to a
+subdirectory. Not tried there: `gh` commands, `allow` in the user file, and an approved command with a redirection.
 
 ## unbounded-wait
 
