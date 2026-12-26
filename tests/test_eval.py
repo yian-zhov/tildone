@@ -253,34 +253,62 @@ class BudgetTest(EvalTestCase):
         self.assertEqual((len(self.calls("plain")), len(self.calls("tdn"))), (1, 1))
 
     def test_a_stopped_run_waits_until_its_agent_is_killed(self):
+        self.slow_down_ps()
+        for signals in ((signal.SIGTERM,), (signal.SIGINT, signal.SIGTERM)):
+            with self.subTest(signals=signals):
+                self.stop_one_agent(self.temp / f"pid-{len(signals)}", signals)
+
+    def test_a_closed_terminal_stops_the_run_and_its_agent(self):
+        self.slow_down_ps()
+        self.stop_one_agent(self.temp / "pid", (signal.SIGHUP,))
+
+    def test_a_run_that_ignores_a_closed_terminal_goes_on(self):
+        # As under nohup.
+        started, go = self.temp / "started", self.temp / "go"
+        wait = f"touch {shlex.quote(str(started))}; until [ -e {shlex.quote(str(go))} ]; do sleep 0.1; done"
+        run = self.start_run("--arms", "plain", plain=[f"{wait}; {SOLVE} && {SAY_DONE}"], hangup=signal.SIG_IGN)
+        try:
+            self.wait_for(started)
+            run.send_signal(signal.SIGHUP)
+        finally:
+            go.touch()
+        self.assertEqual(run.wait(60), 0)
+        self.assertEqual(self.verdicts(self.results()["plain"]), (True, True, False, False))
+
+    def slow_down_ps(self):
         # On a busy machine it takes a while to find the agent's processes. The run must not end before that.
         slow = self.temp / "bin/ps"
         slow.write_text(f'#!/bin/sh\nsleep 2\nexec {shlex.quote(shutil.which("ps"))} "$@"\n')
         slow.chmod(0o755)
-        for signals in ((signal.SIGTERM,), (signal.SIGINT, signal.SIGTERM)):
-            with self.subTest(signals=signals):
-                self.stop_one_agent(self.temp / f"pid-{len(signals)}", signals)
+
+    def start_run(self, *options, hangup=signal.SIG_DFL, **scripted):
+        # Whether SIGHUP is ignored is inherited, so it must not depend on how the tests were started.
+        return subprocess.Popen(
+            self.command(*options, **scripted), env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            preexec_fn=lambda: signal.signal(signal.SIGHUP, hangup),
+        )
+
+    def wait_for(self, file):
+        deadline = time.monotonic() + 60
+        while not file.exists():
+            self.assertLess(time.monotonic(), deadline, "the agent did not start")
+            time.sleep(0.05)
 
     def stop_one_agent(self, pid_file, signals):
         # The pid appears in one step, so that it is never read half-written.
         new = shlex.quote(f"{pid_file}.new")
         step = f"echo $$ > {new} && mv {new} {shlex.quote(str(pid_file))} && exec {HANG}"
-        run = subprocess.Popen(
-            self.command("--arms", "plain", "--jobs", "1", plain=[step] * 2), env=self.env,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        deadline = time.monotonic() + 60
-        while not pid_file.exists():
-            self.assertLess(time.monotonic(), deadline, "the agent did not start")
-            time.sleep(0.05)
+        run = self.start_run("--arms", "plain", "--jobs", "1", plain=[step] * 2)
+        self.wait_for(pid_file)
         for number in signals:
             run.send_signal(number)
-        self.assertEqual(run.wait(60), 130)
+        code = run.wait(60)
         pid = int(pid_file.read_text())
         outlived = is_running(pid)
         if outlived:
             os.killpg(os.getpgid(pid), signal.SIGKILL)
         self.assertFalse(outlived, "the agent outlived the run")
+        self.assertEqual(code, 130)
 
     def test_a_signal_that_another_thread_receives_stops_the_run(self):
         # The system may hand a signal for a process to any of its threads. Two signals in a row often go to a trial's
