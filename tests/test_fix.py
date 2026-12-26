@@ -140,6 +140,13 @@ class ReproducingTest(FixTestCase):
                 self.assert_not_finished(result, message, "not reproduced", calls=1)
                 self.start_over()
 
+    def test_a_new_timeout_goes_back_although_another_check_shows_the_bug(self):
+        slow = f"test ! -f tests/bug.sh || {{ echo {TEXT}; sleep 30; }}"
+        result = self.fix(
+            "--check", slow, "--expect", TEXT, "--attempts", "1", "--check-timeout", "1", steps=[REPRODUCE, FIX]
+        )
+        self.assert_not_finished(result, f"shorter limit: {slow}", "timed out after 1s", calls=1)
+
     def test_a_failure_that_no_file_explains_is_not_a_reproduction(self):
         once = "test ! -e .git/ran || { echo failed; exit 1; }; touch .git/ran"
         empty = "git commit -q --allow-empty -m 'test: nothing'"
