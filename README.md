@@ -4,8 +4,9 @@
 
 > Status: early. `tdn init`, `tdn run`, `tdn fix` and `tdn resume` work with the real Claude Code on small tasks,
 > also when `tdn run` gets several cards. `tdn run --pr` opened [pull requests](#open-a-pull-request) on the real GitHub
-> for two small tasks. [Groups](#deliver-several-tasks-together) were not tried with the real Claude Code yet.
-> [docs/design.md](docs/design.md) describes the whole first version.
+> for two small tasks. `tdn group` was tried once with the real Claude Code and delivered
+> [three small cards together](#deliver-several-tasks-together). [docs/design.md](docs/design.md) describes the whole
+> first version.
 
 A coding agent's "done" is a statement, and its session can end halfway. TilDone is a harness for the part between
 "started" and "done": it runs the checks itself, keeps a record of the result, and continues work that was
@@ -201,7 +202,10 @@ A group carries several cards to one shared delivery. Your branch gets nothing u
 pass together. Tasks can run at the same time, each in a working tree of its own. A failure holds back the whole
 group, so prefer a [list](#run-several-tasks) unless the work should be reviewed or released as one piece.
 
-**Not tried with the real Claude Code yet.** The tests use a stand-in for it, so begin with two small cards.
+**Tried once with the real Claude Code,** with three small cards and `--jobs 2`. Two of them changed the same line, an
+agent resolved the conflict in its own worktree, and all three were delivered together. Not tried there: `tdn resume`
+after a task or the checks on the whole group failed, and a group with `--allow`, `--pr` or `setup`. The tests cover
+these only with stand-ins for Claude Code and `gh`, so begin with two small cards.
 
 Groups are off until the project file or your user file turns them on. The project file can also name one command,
 `setup`:
