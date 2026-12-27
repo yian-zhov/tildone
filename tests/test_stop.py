@@ -68,7 +68,7 @@ class RunTest(StopTestCase):
 
     def test_what_an_agent_leaves_behind_at_its_end_goes_on(self):
         server = self.apart("server")
-        result = self.ended(self.agent_does(f"{server} & {self.until_file('server')}; {WORK}"))
+        result = self.ended(self.agent_does(f"{server} > /dev/null & {self.until_file('server')}; {WORK}"))
         self.assert_done(result)
         self.assertTrue(self.is_running("server"), "tdn stopped a command after its agent had ended")
 
