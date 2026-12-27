@@ -4,7 +4,6 @@ import os
 import pathlib
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -17,7 +16,7 @@ import suite
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from tildone import agent, card  # noqa: E402
+from tildone import agent, card, process  # noqa: E402
 
 ARMS = ("plain", "tdn")
 ATTEMPTS = 3
@@ -251,43 +250,15 @@ def passed(verdict):
 
 
 def kill_tree(child):
-    """Kill the process and everything below it. tdn starts its agent in a group of its own."""
-    groups, known = {child.pid}, set()
-    try:
-        # A list is out of date as soon as it is made, and only a stopped process starts no others. So stop all that
-        # is known until a list shows nothing new. Kill it only then: the children of a killed process get another
-        # parent, and no list shows them below this one any more.
-        while child.poll() is None:
-            for group in groups:
-                suite.kill_group(group, signal.SIGSTOP)
-            found = family(child.pid)
-            if found <= known:
-                break
-            known |= found
-            groups |= {group for _, group in found}
-    finally:
-        for group in groups:
-            suite.kill_group(group)
-        child.wait()
-        deadline = time.monotonic() + 10
-        while any(map(group_exists, groups)):
-            if time.monotonic() > deadline:
-                raise suite.SuiteError(f"process groups {sorted(groups)} are still running")
-            time.sleep(0.05)
-
-
-def family(root):
-    """The process and everything below it, as pairs of a process and its group."""
-    code, listed = suite.run(["ps", "-axo", "pid=,ppid=,pgid="], "/")
-    if code != 0:
-        raise suite.SuiteError(f"ps failed, so some processes of this trial may still be running: {listed}")
-    rows = [tuple(map(int, line.split())) for line in listed.splitlines()]
-    pids = {root}
-    while True:
-        more = {pid for pid, parent, _ in rows if parent in pids} - pids
-        if not more:
-            return {(pid, group) for pid, _, group in rows if pid in pids}
-        pids |= more
+    """Kill the process and everything below it, and wait until it is gone."""
+    groups, missed = process.kill_tree(child)
+    deadline = time.monotonic() + 10
+    while any(map(group_exists, groups)):
+        if time.monotonic() > deadline:
+            raise suite.SuiteError(f"process groups {sorted(groups)} are still running")
+        time.sleep(0.05)
+    if missed:
+        raise suite.SuiteError(f"some processes of this trial may still be running, because {missed}")
 
 
 def group_exists(group):

@@ -92,6 +92,23 @@ agent does the work, but its own word is never the evidence.
 
 The work goes directly to the branch the user chose. With `--pr`, it goes to a [pull request](#pull-requests) instead.
 
+### When a run is stopped
+
+Ctrl-C, SIGTERM, a closed terminal or a time limit stops the agent or the check that is running, and every process below
+it. Claude Code starts each command in a session of its own, so killing the agent's process group is not enough. `tdn`
+reads the list of processes, pauses what belongs to the agent and reads the list again, until nothing new appears. Only
+then does it kill them. More signals in the meantime change nothing.
+
+If `ps` cannot list the processes, `tdn` kills those it knows and says that some commands may still be running. Two
+kinds of commands can go on without such a message:
+
+- A detached one. Its parent has ended, for example the shell that started it with `&`, so no list shows that it belongs
+  to the agent.
+- One that runs as another user, for example under `sudo`.
+
+When an agent or a check ends by itself, `tdn` only kills what is left in its process group. A command in a session of
+its own goes on, because the agent may have started it to stay, such as a server.
+
 ## Resume
 
 `tdn resume` does not trust what the last run said. It judges the repository as it is now, and starts the
@@ -645,7 +662,7 @@ because their agents are already paid for, and are added to the group branch if 
 | the group is delivered, or its pull request is open | 0 |
 | the work on a task failed, the acceptance failed, or the delivery was refused | 1 |
 | a task could not start, for example because `setup` failed | 2 |
-| Ctrl-C, or the terminal was closed: every running task is stopped, as in a run | 130 |
+| Ctrl-C, or the terminal was closed: every running task is stopped, as in [a run](#when-a-run-is-stopped) | 130 |
 
 If several tasks are not finished, the first one that stopped decides. `tdn` prints which cards are on the group
 branch, which are left, and the working tree of each unfinished task.
