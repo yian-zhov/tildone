@@ -317,6 +317,10 @@ git merge main
 tdn resume add-csv-export
 ```
 
+**If you stop `tdn`,** with Ctrl-C or by closing the terminal, it also stops the agent or the check that is running, and
+the commands that they started. A time limit does the same. A command that was already detached goes on, for example a
+server started with `&` by a shell that has ended, so look for it yourself.
+
 **Limits.** What `tdn` needs to continue is kept in the Git directory, under `tildone/`. A task can therefore be
 resumed only in the working tree where it started, not in another clone. Only one `tdn` can work in a working
 tree at a time. If `tdn` was killed and its agent is still running, `tdn resume` refuses until the agent ends,
