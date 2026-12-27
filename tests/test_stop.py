@@ -1,0 +1,77 @@
+"""What tdn stops, it stops with the commands that run in sessions of their own."""
+import os
+import shlex
+import signal
+import sys
+import unittest
+
+from tests.support import CHECK, WORK
+from tests.test_group_signals import RunningGroupTestCase
+from tildone import process
+
+# Claude Code starts each command in this way.
+APART = "import subprocess, sys; subprocess.run(['sh', '-c', sys.argv[1]], start_new_session=True)"
+
+
+class StopTestCase(RunningGroupTestCase):
+    def apart(self, name):
+        """A command that notes its process and waits, in a session of its own."""
+        self.addCleanup(self.kill, name)
+        return f"{shlex.quote(sys.executable)} -ISc {shlex.quote(APART)} {shlex.quote(self.waiting(name))}"
+
+    def kill(self, name):
+        if (self.temp / name).exists() and self.is_running(name):
+            os.kill(int((self.temp / name).read_text()), signal.SIGKILL)
+
+    def assert_stopped_with(self, *names):
+        for name in names:
+            self.assert_dies(self.temp / name)
+
+
+class ProcessTest(StopTestCase):
+    def test_a_time_limit(self):
+        result = process.run(f"{self.apart('background')} & {self.apart('foreground')}", 5)
+        self.assertEqual(result.outcome, "timed out after 5s")
+        self.assert_stopped_with("background", "foreground")
+
+
+class RunTest(StopTestCase):
+    def agent_does(self, step):
+        return self.started("Add out", "--check", CHECK, verb="run", steps={"home": [step]})
+
+    def assert_stops(self, number):
+        tdn = self.agent_does(f"{self.apart('background')} & {self.apart('foreground')}")
+        self.wait_for_files("background", "foreground")
+        tdn.send_signal(number)
+        result = self.ended(tdn)
+        self.assert_exit(result, 130)
+        self.assertIn("Interrupted. The work is on branch tdn/add-out", result.stdout)
+        self.assert_stopped_with("background", "foreground")
+
+    def test_ctrl_c(self):
+        self.assert_stops(signal.SIGINT)
+
+    def test_a_request_to_end(self):
+        self.assert_stops(signal.SIGTERM)
+
+    def test_a_closed_terminal(self):
+        self.assert_stops(signal.SIGHUP)
+
+    def test_a_group(self):
+        self.given("ab")
+        steps = {name: [self.apart(f"command-{name}")] for name in "ab"}
+        tdn = self.started("a", "b", "--jobs", "2", steps=steps)
+        self.wait_for_files("command-a", "command-b")
+        tdn.send_signal(signal.SIGINT)
+        self.assert_group_stopped(self.ended(tdn), 130, "", "a, b")
+        self.assert_stopped_with("command-a", "command-b")
+
+    def test_what_an_agent_leaves_behind_at_its_end_goes_on(self):
+        server = self.apart("server")
+        result = self.ended(self.agent_does(f"{server} & {self.until_file('server')}; {WORK}"))
+        self.assert_done(result)
+        self.assertTrue(self.is_running("server"), "tdn stopped a command after its agent had ended")
+
+
+if __name__ == "__main__":
+    unittest.main()
