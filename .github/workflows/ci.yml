@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "land/**"]
   pull_request:
 
 permissions:
@@ -27,3 +27,11 @@ jobs:
       - run: python3 -m unittest discover -s tests
       - run: python3 tools/check_english.py files
       - run: python3 tools/check_english.py log HEAD
+
+  ci-result:
+    needs: [test]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.test.result }}" = success
